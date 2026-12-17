@@ -2,6 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'universal-controller-mock-last-store';
+  const STORE_ID_PATTERN = /^[a-z]\d{6}$/;
 
   /** @type {readonly { id: string; label: string; isTest?: boolean; online?: boolean }[]} */
   const STORES = [
@@ -25,6 +26,7 @@
 
   const els = {
     heroId: document.getElementById('current-store-id'),
+    heroOffline: document.getElementById('hero-board-offline'),
     combobox: document.getElementById('store-combobox'),
     trigger: document.getElementById('store-combobox-trigger'),
     list: document.getElementById('store-combobox-list'),
@@ -46,13 +48,54 @@
   let committedStoreId = 's020500';
   /** @type {string | null} */
   let pendingStoreId = null;
+  /** @type {'list' | 'custom'} */
+  let menuMode = 'list';
 
   /**
    * @param {string} storeId
    * @returns {{ id: string; label: string; isTest?: boolean; online?: boolean } | undefined}
    */
-  function findStore(storeId) {
+  function findListedStore(storeId) {
     return STORES.find((s) => s.id === storeId);
+  }
+
+  /**
+   * @param {string} raw
+   * @returns {string}
+   */
+  function normalizeStoreId(raw) {
+    return String(raw || '').trim().toLowerCase();
+  }
+
+  /**
+   * @param {string} storeId
+   * @returns {boolean}
+   */
+  function isValidCustomStoreId(storeId) {
+    return STORE_ID_PATTERN.test(normalizeStoreId(storeId));
+  }
+
+  /**
+   * @param {string} storeId
+   * @returns {boolean}
+   */
+  function isListedStore(storeId) {
+    return Boolean(findListedStore(storeId));
+  }
+
+  /**
+   * @param {string} storeId
+   * @returns {boolean}
+   */
+  function isSelectableStoreId(storeId) {
+    const id = normalizeStoreId(storeId);
+    if (!id) {
+      return false;
+    }
+    if (isListedStore(id)) {
+      return true;
+    }
+    return isValidCustomStoreId(id);
   }
 
   /**
@@ -61,16 +104,16 @@
   function readInitialStoreId() {
     try {
       const params = new URLSearchParams(window.location.search);
-      const fromUrl = params.get('store');
-      if (fromUrl && findStore(fromUrl.trim())) {
-        return fromUrl.trim();
+      const fromUrl = normalizeStoreId(params.get('store') || '');
+      if (fromUrl && isSelectableStoreId(fromUrl)) {
+        return fromUrl;
       }
     } catch {
       /* ignore */
     }
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved && findStore(saved)) {
+      const saved = normalizeStoreId(localStorage.getItem(STORAGE_KEY) || '');
+      if (saved && isSelectableStoreId(saved)) {
         return saved;
       }
     } catch {
@@ -120,21 +163,31 @@
    * @param {string} storeId
    */
   function renderConnectionMock(storeId) {
-    const store = findStore(storeId);
-    const online = Boolean(store && store.online);
+    const listed = findListedStore(storeId);
+    const unlisted = !listed;
+    const online = Boolean(listed && listed.online);
     if (els.pill) {
       els.pill.setAttribute('data-mock-connected', online ? '1' : '0');
     }
     if (els.pillLabel) {
-      els.pillLabel.textContent = online ? '試作示意 · 看板在線' : '試作示意 · 看板離線';
+      if (unlisted) {
+        els.pillLabel.textContent = '試作示意 · 看板尚未連線';
+      } else {
+        els.pillLabel.textContent = online ? '試作示意 · 看板在線' : '試作示意 · 看板離線';
+      }
     }
     if (els.routeLine) {
       els.routeLine.textContent = '路由：試作（未連線）· 門市 ' + storeId;
     }
     if (els.onlineLine) {
-      els.onlineLine.textContent = online
-        ? '示意狀態：已選門市，看板心跳正常（假資料）。'
-        : '示意狀態：已選門市，看板無心跳（假資料）。';
+      if (unlisted) {
+        els.onlineLine.textContent =
+          '示意狀態：此店編尚未出現在雲端門市清單，看板連上後會自動列入選單（假資料）。';
+      } else if (online) {
+        els.onlineLine.textContent = '示意狀態：已選門市，看板心跳正常（假資料）。';
+      } else {
+        els.onlineLine.textContent = '示意狀態：已選門市，看板無心跳（假資料）。';
+      }
     }
   }
 
@@ -142,19 +195,23 @@
    * @param {string} storeId
    */
   function renderHero(storeId) {
-    const store = findStore(storeId);
+    const store = findListedStore(storeId);
     if (!els.heroId) {
       return;
     }
     els.heroId.textContent = storeId;
     els.heroId.classList.toggle('is-test', Boolean(store && store.isTest));
+    if (els.heroOffline) {
+      const showOffline = !isListedStore(storeId);
+      els.heroOffline.hidden = !showOffline;
+    }
   }
 
   /**
    * @param {string} storeId
    */
   function renderTriggerLabel(storeId) {
-    const store = findStore(storeId);
+    const store = findListedStore(storeId);
     if (!els.trigger) {
       return;
     }
@@ -162,7 +219,69 @@
     els.trigger.textContent = label;
   }
 
+  function showCustomInputPanel() {
+    menuMode = 'custom';
+    if (!els.list) {
+      return;
+    }
+    els.list.innerHTML = '';
+    const li = document.createElement('li');
+    li.setAttribute('role', 'none');
+    const panel = document.createElement('div');
+    panel.className = 'store-custom-panel';
+    panel.id = 'store-custom-panel';
+    panel.innerHTML =
+      '<p class="store-custom-panel-title">輸入其他店編號</p>' +
+      '<input type="text" id="fld-custom-store-id" class="store-custom-input" ' +
+      'placeholder="例：s020500" aria-label="店編號" autocomplete="off" spellcheck="false" inputmode="text" />' +
+      '<p id="store-custom-error" class="store-custom-error" hidden>格式須為 1 個小寫英文字母加 6 位數字（例：s020500）。</p>' +
+      '<div class="store-custom-actions">' +
+      '<button type="button" id="btn-custom-submit" class="btn-custom-submit">下一步</button>' +
+      '<button type="button" id="btn-custom-back" class="btn-custom-back">返回清單</button>' +
+      '</div>';
+    li.appendChild(panel);
+    els.list.appendChild(li);
+
+    const input = document.getElementById('fld-custom-store-id');
+    const err = document.getElementById('store-custom-error');
+    const submit = document.getElementById('btn-custom-submit');
+    const back = document.getElementById('btn-custom-back');
+
+    if (input instanceof HTMLInputElement) {
+      input.focus();
+      input.addEventListener('input', () => {
+        input.setAttribute('aria-invalid', 'false');
+        if (err) {
+          err.hidden = true;
+        }
+      });
+    }
+    if (submit) {
+      submit.addEventListener('click', () => {
+        if (!(input instanceof HTMLInputElement)) {
+          return;
+        }
+        const candidate = normalizeStoreId(input.value);
+        if (!isValidCustomStoreId(candidate)) {
+          input.setAttribute('aria-invalid', 'true');
+          if (err) {
+            err.hidden = false;
+          }
+          return;
+        }
+        onStoreOptionPick(candidate);
+      });
+    }
+    if (back) {
+      back.addEventListener('click', () => {
+        menuMode = 'list';
+        buildOptionList();
+      });
+    }
+  }
+
   function buildOptionList() {
+    menuMode = 'list';
     if (!els.list) {
       return;
     }
@@ -199,6 +318,23 @@
       li.appendChild(btn);
       els.list.appendChild(li);
     });
+
+    const footerLi = document.createElement('li');
+    footerLi.setAttribute('role', 'none');
+    footerLi.className = 'store-menu-footer';
+    const hint = document.createElement('p');
+    hint.className = 'store-menu-cloud-hint';
+    hint.textContent = '新門市的看板連上雲端後，會自動出現在這個清單。';
+    footerLi.appendChild(hint);
+    const customBtn = document.createElement('button');
+    customBtn.type = 'button';
+    customBtn.className = 'store-option-custom';
+    customBtn.textContent = '輸入其他店編號';
+    customBtn.addEventListener('click', () => {
+      showCustomInputPanel();
+    });
+    footerLi.appendChild(customBtn);
+    els.list.appendChild(footerLi);
   }
 
   function setComboboxOpen(open) {
@@ -208,39 +344,54 @@
     els.combobox.dataset.open = open ? '1' : '0';
     els.list.hidden = !open;
     els.trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open) {
+      menuMode = 'list';
+    }
   }
 
   /**
    * @param {string} nextId
    */
   function onStoreOptionPick(nextId) {
-    setComboboxOpen(false);
-    if (nextId === committedStoreId) {
+    const normalized = normalizeStoreId(nextId);
+    if (!isSelectableStoreId(normalized)) {
       return;
     }
-    pendingStoreId = nextId;
+    setComboboxOpen(false);
+    menuMode = 'list';
+    if (normalized === committedStoreId) {
+      return;
+    }
+    pendingStoreId = normalized;
     if (els.switchFrom) {
       els.switchFrom.textContent = committedStoreId;
     }
     if (els.switchTo) {
-      els.switchTo.textContent = nextId;
+      els.switchTo.textContent = normalized;
     }
     if (els.switchModal) {
       els.switchModal.hidden = false;
     }
   }
 
-  function applyStore(storeId) {
-    if (!findStore(storeId)) {
+  /**
+   * @param {string} storeId
+   * @param {{ skipPersist?: boolean }} [opts]
+   */
+  function applyStore(storeId, opts) {
+    const id = normalizeStoreId(storeId);
+    if (!isSelectableStoreId(id)) {
       return;
     }
-    committedStoreId = storeId;
+    committedStoreId = id;
     pendingStoreId = null;
-    renderHero(storeId);
-    renderTriggerLabel(storeId);
-    renderLists(storeId);
-    renderConnectionMock(storeId);
-    persistStore(storeId);
+    renderHero(id);
+    renderTriggerLabel(id);
+    renderLists(id);
+    renderConnectionMock(id);
+    if (!opts || !opts.skipPersist) {
+      persistStore(id);
+    }
     buildOptionList();
     if (els.switchModal) {
       els.switchModal.hidden = true;
@@ -303,8 +454,30 @@
         buildOptionList();
         setComboboxOpen(true);
       },
+      openCustomStoreInput: () => {
+        buildOptionList();
+        setComboboxOpen(true);
+        showCustomInputPanel();
+      },
+      showCustomStoreInputWithError: () => {
+        buildOptionList();
+        setComboboxOpen(true);
+        showCustomInputPanel();
+        const input = document.getElementById('fld-custom-store-id');
+        const err = document.getElementById('store-custom-error');
+        if (input instanceof HTMLInputElement) {
+          input.value = 'S02050';
+          input.setAttribute('aria-invalid', 'true');
+        }
+        if (err) {
+          err.hidden = false;
+        }
+      },
       promptSwitchTo: (storeId) => {
         onStoreOptionPick(storeId);
+      },
+      applyStoreDirect: (storeId) => {
+        applyStore(storeId);
       },
       getCommittedStoreId: () => committedStoreId,
     };
