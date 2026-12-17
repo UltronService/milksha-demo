@@ -49,6 +49,7 @@
     boardEmbedHint: document.getElementById('board-preview-embed-hint'),
     boardIframe: document.getElementById('board-preview-iframe'),
     boardScaler: document.getElementById('board-preview-scaler'),
+    boardStage: document.getElementById('board-preview-stage'),
     boardLiveWarning: document.getElementById('board-preview-live-warning'),
   };
 
@@ -96,17 +97,51 @@
     return url.href;
   }
 
-  function layoutBoardPreviewFrame() {
-    if (!els.boardScaler || !(els.boardIframe instanceof HTMLIFrameElement)) {
-      return;
+  function measureBoardPreviewScale() {
+    if (!els.boardScaler) {
+      return 0;
     }
     const width = els.boardScaler.clientWidth;
     if (width <= 0) {
+      return 0;
+    }
+    const scalerTop = els.boardScaler.getBoundingClientRect().top;
+    const viewportRoom = Math.max(160, window.innerHeight - scalerTop - 12);
+    const panel = document.getElementById('board-preview-details');
+    let panelRoom = viewportRoom;
+    if (panel instanceof HTMLElement) {
+      const panelBottom = panel.getBoundingClientRect().bottom;
+      const inPanel = Math.max(120, panelBottom - scalerTop - 8);
+      panelRoom = Math.min(viewportRoom, inPanel);
+    }
+    const scaleByWidth = width / BOARD_FRAME_WIDTH;
+    const scaleByHeight = panelRoom / BOARD_FRAME_HEIGHT;
+    return Math.min(scaleByWidth, scaleByHeight);
+  }
+
+  let layoutPreviewRaf = 0;
+
+  function layoutBoardPreviewFrame() {
+    if (!els.boardScaler || !els.boardStage || !(els.boardIframe instanceof HTMLIFrameElement)) {
       return;
     }
-    const scale = width / BOARD_FRAME_WIDTH;
-    els.boardIframe.style.transform = 'scale(' + scale + ')';
-    els.boardScaler.style.height = Math.round(BOARD_FRAME_HEIGHT * scale) + 'px';
+    const scale = measureBoardPreviewScale();
+    if (scale <= 0) {
+      return;
+    }
+    const roundedScale = Math.round(scale * 10000) / 10000;
+    els.boardStage.style.transform = 'scale(' + roundedScale + ')';
+    els.boardScaler.style.height = Math.round(BOARD_FRAME_HEIGHT * roundedScale) + 'px';
+  }
+
+  function scheduleBoardPreviewLayout() {
+    if (layoutPreviewRaf) {
+      return;
+    }
+    layoutPreviewRaf = window.requestAnimationFrame(function () {
+      layoutPreviewRaf = 0;
+      layoutBoardPreviewFrame();
+    });
   }
 
   /**
@@ -140,7 +175,7 @@
       els.boardIframe.setAttribute('data-mock-src', nextSrc);
       els.boardIframe.src = nextSrc;
     }
-    window.requestAnimationFrame(layoutBoardPreviewFrame);
+    scheduleBoardPreviewLayout();
   }
 
   /**
@@ -536,13 +571,21 @@
         }
       });
     }
-    window.addEventListener('resize', layoutBoardPreviewFrame);
+    window.addEventListener('resize', scheduleBoardPreviewLayout, { passive: true });
+    window.addEventListener('scroll', scheduleBoardPreviewLayout, { passive: true });
     if (els.boardIframe instanceof HTMLIFrameElement) {
-      els.boardIframe.addEventListener('load', layoutBoardPreviewFrame);
+      els.boardIframe.addEventListener('load', scheduleBoardPreviewLayout);
     }
     if (typeof ResizeObserver !== 'undefined' && els.boardScaler) {
-      const ro = new ResizeObserver(layoutBoardPreviewFrame);
+      const ro = new ResizeObserver(scheduleBoardPreviewLayout);
       ro.observe(els.boardScaler);
+      if (els.boardScaler.parentElement) {
+        ro.observe(els.boardScaler.parentElement);
+      }
+    }
+    const previewDetails = document.getElementById('board-preview-details');
+    if (previewDetails) {
+      previewDetails.addEventListener('toggle', scheduleBoardPreviewLayout);
     }
   }
 

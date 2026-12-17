@@ -41,6 +41,12 @@ body {
   color: #7c2d12;
   background: #fff7ed;
   border-bottom: 1px solid #fed7aa;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.mockup-ribbon code {
+  white-space: nowrap;
 }
 
 .app-header {
@@ -60,12 +66,16 @@ body {
   margin: 0;
   font-size: 1.125rem;
   font-weight: 700;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .connection-status-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 0 1 auto;
+  max-width: 100%;
   min-height: 36px;
   padding: 0 12px;
   border-radius: 999px;
@@ -107,28 +117,36 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: 20px;
-  max-width: 1200px;
+  flex-wrap: wrap;
+  gap: 16px 20px;
+  width: 100%;
+  max-width: min(1200px, 100%);
   margin: 0 auto;
-  padding: 0 12px 24px;
+  padding: 0 clamp(8px, 2vw, 16px) 24px;
+  box-sizing: border-box;
 }
 
 .mockup-page-main.controller-main {
-  flex: 1 1 420px;
-  min-width: 0;
+  flex: 1 1 360px;
+  min-width: min(100%, 320px);
   max-width: 720px;
   margin: 0;
   padding: 12px 4px 24px;
 }
 
 .board-preview-panel {
-  flex: 0 1 380px;
-  min-width: 280px;
+  flex: 1 1 280px;
+  min-width: 0;
+  width: min(380px, 100%);
+  max-width: 400px;
   position: sticky;
-  top: 56px;
+  top: 72px;
   align-self: flex-start;
   margin-top: 12px;
   padding: var(--space-md);
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -195,15 +213,27 @@ body {
   background: #0f172a;
   border-radius: 8px;
   border: 1px solid #334155;
+  contain: layout paint;
+}
+
+.board-preview-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1080px;
+  height: 1920px;
+  transform-origin: top left;
+  will-change: transform;
 }
 
 .board-preview-iframe {
   display: block;
   width: 1080px;
   height: 1920px;
+  max-width: none;
   border: 0;
-  transform-origin: top left;
   pointer-events: auto;
+  vertical-align: top;
 }
 
 .controller-main {
@@ -708,7 +738,9 @@ body {
   .board-preview-panel {
     position: static;
     flex: 1 1 auto;
+    width: 100%;
     max-width: none;
+    max-height: none;
     margin-top: 0;
   }
 

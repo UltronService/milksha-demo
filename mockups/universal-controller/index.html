@@ -4,7 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>叫號看板 · 通用控制端（試作）</title>
-    <link rel="stylesheet" href="mockup.css" />
+    <script>
+      (function () {
+        var path = window.location.pathname;
+        if (/\/universal-controller$/.test(path)) {
+          window.location.replace(path + '/' + window.location.search + window.location.hash);
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./mockup.css" />
   </head>
   <body>
     <p class="mockup-ribbon" role="status">
@@ -122,13 +130,15 @@
         <p id="board-official-url" class="board-official-url" data-testid="board-official-url"></p>
         <p id="board-preview-embed-hint" class="board-preview-embed-hint"></p>
         <div id="board-preview-scaler" class="board-preview-scaler">
-          <iframe
-            id="board-preview-iframe"
-            class="board-preview-iframe"
-            title="門市叫號機看板預覽"
-            loading="lazy"
-            referrerpolicy="no-referrer"
-          ></iframe>
+          <div id="board-preview-stage" class="board-preview-stage">
+            <iframe
+              id="board-preview-iframe"
+              class="board-preview-iframe"
+              title="門市叫號機看板預覽"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+            ></iframe>
+          </div>
         </div>
       </div>
     </details>
@@ -156,6 +166,6 @@
       </div>
     </div>
 
-    <script src="mockup.js"></script>
+    <script src="./mockup.js"></script>
   </body>
 </html>
