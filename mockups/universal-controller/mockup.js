@@ -3,6 +3,9 @@
 
   const STORAGE_KEY = 'universal-controller-mock-last-store';
   const STORE_ID_PATTERN = /^[a-z]\d{6}$/;
+  const PROD_BOARD_URL_BASE = 'https://ultronservice.github.io/milksha-demo/';
+  const BOARD_FRAME_WIDTH = 1080;
+  const BOARD_FRAME_HEIGHT = 1920;
 
   /** @type {readonly { id: string; label: string; isTest?: boolean; online?: boolean }[]} */
   const STORES = [
@@ -42,6 +45,11 @@
     switchTo: document.getElementById('switch-store-to'),
     switchConfirm: document.getElementById('btn-switch-confirm'),
     switchCancel: document.getElementById('btn-switch-cancel'),
+    boardOfficialUrl: document.getElementById('board-official-url'),
+    boardEmbedHint: document.getElementById('board-preview-embed-hint'),
+    boardIframe: document.getElementById('board-preview-iframe'),
+    boardScaler: document.getElementById('board-preview-scaler'),
+    boardLiveWarning: document.getElementById('board-preview-live-warning'),
   };
 
   /** @type {string} */
@@ -50,6 +58,90 @@
   let pendingStoreId = null;
   /** @type {'list' | 'custom'} */
   let menuMode = 'list';
+
+  /**
+   * @returns {boolean}
+   */
+  function isPreviewDemoMode() {
+    try {
+      return new URLSearchParams(window.location.search).get('preview') === 'demo';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * @param {string} storeId
+   * @returns {string}
+   */
+  function buildProductionBoardUrl(storeId) {
+    const url = new URL(PROD_BOARD_URL_BASE);
+    url.searchParams.set('mode', 'cloud');
+    url.searchParams.set('motion', 'on');
+    url.searchParams.set('store', storeId);
+    return url.href;
+  }
+
+  /**
+   * @param {string} storeId
+   * @returns {string}
+   */
+  function buildDemoBoardIframeSrc(storeId) {
+    const url = new URL('../../index.html', window.location.href);
+    url.searchParams.set('demo', '1');
+    url.searchParams.set('mode', 'local');
+    url.searchParams.set('orientation', 'portrait');
+    url.searchParams.set('motion', 'on');
+    url.searchParams.set('store', storeId);
+    return url.href;
+  }
+
+  function layoutBoardPreviewFrame() {
+    if (!els.boardScaler || !(els.boardIframe instanceof HTMLIFrameElement)) {
+      return;
+    }
+    const width = els.boardScaler.clientWidth;
+    if (width <= 0) {
+      return;
+    }
+    const scale = width / BOARD_FRAME_WIDTH;
+    els.boardIframe.style.transform = 'scale(' + scale + ')';
+    els.boardScaler.style.height = Math.round(BOARD_FRAME_HEIGHT * scale) + 'px';
+  }
+
+  /**
+   * @param {string} storeId
+   */
+  function updateBoardPreview(storeId) {
+    const official = buildProductionBoardUrl(storeId);
+    if (els.boardOfficialUrl) {
+      els.boardOfficialUrl.textContent = official;
+    }
+    const demo = isPreviewDemoMode();
+    if (els.boardLiveWarning) {
+      els.boardLiveWarning.hidden = demo;
+    }
+    if (els.boardEmbedHint) {
+      if (demo) {
+        els.boardEmbedHint.textContent =
+          '目前為示範預覽（網址帶 ?preview=demo）：內嵌同 repo 的 ?demo=1&mode=local 看板，不連雲端、不佔用門市機上盒。';
+        els.boardEmbedHint.setAttribute('data-mode', 'demo');
+      } else {
+        els.boardEmbedHint.textContent =
+          '內嵌上方正式網址（mode=cloud）；開啟本頁即可能讓該店看板身分由此瀏覽器佔用。';
+        els.boardEmbedHint.setAttribute('data-mode', 'live');
+      }
+    }
+    if (!(els.boardIframe instanceof HTMLIFrameElement)) {
+      return;
+    }
+    const nextSrc = demo ? buildDemoBoardIframeSrc(storeId) : official;
+    if (els.boardIframe.getAttribute('data-mock-src') !== nextSrc) {
+      els.boardIframe.setAttribute('data-mock-src', nextSrc);
+      els.boardIframe.src = nextSrc;
+    }
+    window.requestAnimationFrame(layoutBoardPreviewFrame);
+  }
 
   /**
    * @param {string} storeId
@@ -396,6 +488,7 @@
     if (els.switchModal) {
       els.switchModal.hidden = true;
     }
+    updateBoardPreview(id);
   }
 
   function cancelPendingSwitch() {
@@ -442,6 +535,14 @@
           cancelPendingSwitch();
         }
       });
+    }
+    window.addEventListener('resize', layoutBoardPreviewFrame);
+    if (els.boardIframe instanceof HTMLIFrameElement) {
+      els.boardIframe.addEventListener('load', layoutBoardPreviewFrame);
+    }
+    if (typeof ResizeObserver !== 'undefined' && els.boardScaler) {
+      const ro = new ResizeObserver(layoutBoardPreviewFrame);
+      ro.observe(els.boardScaler);
     }
   }
 

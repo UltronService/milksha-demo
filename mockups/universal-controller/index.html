@@ -8,7 +8,12 @@
   </head>
   <body>
     <p class="mockup-ribbon" role="status">
-      試作畫面 · 僅供負責人檢視 UI · 假資料、不連雲端、不影響門市正式控制端
+      試作畫面 · 控制區為假資料 · 右側預覽預設嵌正式雲端看板（會佔用該店 stb-01 身分）· 僅檢視 UI 請加
+      <code>?preview=demo</code>
+    </p>
+    <p id="board-preview-live-warning" class="board-preview-live-warning" hidden role="alert">
+      目前為<strong>正式看板預覽</strong>：內嵌網址會以雲端模式連線，可能取代該門市現場機上盒的看板連線。若只想看版面，請在網址加上
+      <code>?preview=demo</code>。
     </p>
     <header class="app-header">
       <h1>叫號控制端（通用版試作）</h1>
@@ -23,7 +28,8 @@
       </span>
     </header>
 
-    <main class="controller-main">
+    <div class="mockup-page-layout">
+    <main class="controller-main mockup-page-main">
       <section class="card universal-store-card" aria-labelledby="universal-store-heading">
         <h2 class="card-section-title" id="universal-store-heading">門市</h2>
         <div class="current-store-hero">
@@ -107,6 +113,26 @@
         </button>
       </section>
     </main>
+
+    <details id="board-preview-details" class="board-preview-panel" open>
+      <summary class="board-preview-summary">門市叫號機畫面預覽</summary>
+      <div class="board-preview-body">
+        <h2 class="board-preview-title">門市叫號機畫面預覽</h2>
+        <p class="board-preview-label">正式版看板網址</p>
+        <p id="board-official-url" class="board-official-url" data-testid="board-official-url"></p>
+        <p id="board-preview-embed-hint" class="board-preview-embed-hint"></p>
+        <div id="board-preview-scaler" class="board-preview-scaler">
+          <iframe
+            id="board-preview-iframe"
+            class="board-preview-iframe"
+            title="門市叫號機看板預覽"
+            loading="lazy"
+            referrerpolicy="no-referrer"
+          ></iframe>
+        </div>
+      </div>
+    </details>
+    </div>
 
     <div
       id="switch-store-modal"
