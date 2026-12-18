@@ -187,7 +187,7 @@
     function renderHero(storeId) {
       const id = normalizeStoreId(storeId);
       if (els.heroId) {
-        els.heroId.textContent = id;
+        els.heroId.textContent = id || '—';
         const row = cloudRows.find(function (s) { return s.storeId === id; });
         els.heroId.classList.toggle('is-test', Boolean(row && row.test));
       }
@@ -204,7 +204,7 @@
       const id = normalizeStoreId(storeId);
       const row = cloudRows.find(function (s) { return s.storeId === id; });
       const U = Universal();
-      els.trigger.textContent = row ? U.formatUniversalStoreOptionLabel(row) : id;
+      els.trigger.textContent = row ? U.formatUniversalStoreOptionLabel(row) : id || '—';
     }
 
     function setComboboxOpen(open) {
