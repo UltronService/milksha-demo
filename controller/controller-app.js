@@ -498,6 +498,9 @@
       return true;
     }
     const sid = storeId();
+    if (!sid) {
+      return true;
+    }
     if (!StoreList.isValidStoreIdFormat(sid)) {
       storeAccessBlocked = { code: 'store_id_invalid', message: StoreList.MSG_STORE_ID_INVALID };
       hideCommandErrorAlert();
