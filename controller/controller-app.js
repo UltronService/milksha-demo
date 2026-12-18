@@ -464,7 +464,35 @@
     storeAccessBlocked = null;
   }
 
+  function validateBlockedUrlStoreParam() {
+    const Universal = window.QMS.Controller.UniversalStorePicker;
+    if (!Universal || !isCloudPickerMode()) {
+      return false;
+    }
+    const fromUrl = String(urlStoreParam() || '').trim().toLowerCase();
+    if (!fromUrl || Universal.canOperateStore(fromUrl)) {
+      return false;
+    }
+    storeAccessBlocked = {
+      code: 'store_not_allowed',
+      message: Universal.MSG_STORE_UNIVERSAL_BLOCKED,
+    };
+    hideCommandErrorAlert();
+    showStoreNotAllowedBanner(Universal.MSG_STORE_UNIVERSAL_BLOCKED);
+    return true;
+  }
+
   function validateCurrentStoreFormatOrBlock() {
+    const Universal = window.QMS.Controller.UniversalStorePicker;
+    if (Universal && isCloudPickerMode() && !Universal.canOperateStore(storeId())) {
+      storeAccessBlocked = {
+        code: 'store_not_allowed',
+        message: Universal.MSG_STORE_UNIVERSAL_BLOCKED,
+      };
+      hideCommandErrorAlert();
+      showStoreNotAllowedBanner(Universal.MSG_STORE_UNIVERSAL_BLOCKED);
+      return false;
+    }
     if (!StoreList) {
       return true;
     }
@@ -852,9 +880,13 @@
   }
 
   function storeId() {
+    const Universal = window.QMS.Controller.UniversalStorePicker;
     const fallback =
-      (Validate && Validate.DEFAULT_HOME_BOARD_STORE_ID) || 'c030020';
-    return document.getElementById('fld-store').value.trim() || fallback;
+      isCloudPickerMode() && Universal
+        ? Universal.defaultStoreFromList(cloudStoreRows)
+        : (Validate && Validate.DEFAULT_HOME_BOARD_STORE_ID) || 'c030020';
+    const el = document.getElementById('fld-store');
+    return el && el.value.trim() ? el.value.trim() : fallback;
   }
 
   function publishLocalPocTargetFromForm() {
@@ -1396,6 +1428,8 @@
   let storeAccessBlocked = null;
   /** @type {Array<object>} */
   let cloudStoreRows = [];
+  /** @type {ReturnType<typeof window.QMS.Controller.UniversalStoreHost.createUniversalStoreHost> | null} */
+  let universalStoreHost = null;
 
   const STORE_LIST_POLL_MS = StoreList ? StoreList.STORE_LIST_POLL_MS : 30000;
 
@@ -1799,7 +1833,39 @@
     el.hidden = false;
   }
 
+  function initUniversalStoreHostIfCloud() {
+    if (!isCloudPickerMode() || universalStoreHost) {
+      return;
+    }
+    const Host = window.QMS.Controller.UniversalStoreHost;
+    if (!Host || !document.getElementById('store-combobox')) {
+      return;
+    }
+    universalStoreHost = Host.createUniversalStoreHost({
+      onStoreCommitted: function () {
+        if (!isCloudPickerMode()) {
+          return;
+        }
+        clearStoreAccessBlocked();
+        hideStoreNotAllowedBanner();
+        deviceOnline = false;
+        lastHeartbeatAt = '';
+        boardLinkHint = '';
+        updateBoardLinks();
+        reconnectCloudForStoreChange().catch(function () {});
+      },
+    });
+    universalStoreHost.wireEvents();
+    universalStoreHost.setCloudStores([], storeId());
+    universalStoreHost.bootstrap();
+  }
+
   function renderCloudStoreSelect(stores, selectedId) {
+    if (universalStoreHost && universalStoreHost.isActive()) {
+      cloudStoreRows = StoreList.filterStoresForUniversalPicker(stores || []);
+      universalStoreHost.setCloudStores(stores || [], selectedId || storeId());
+      return;
+    }
     const sel = document.getElementById('fld-store');
     if (!sel || !StoreList) {
       return;
@@ -1837,9 +1903,24 @@
     if (!sel) {
       return;
     }
-    const def = Validate.DEFAULT_HOME_BOARD_STORE_ID || 'c030020';
+    const Universal = window.QMS.Controller.UniversalStorePicker;
     const fromUrl = urlStoreParam();
-    const initial = fromUrl || def;
+    let saved = '';
+    try {
+      saved =
+        Universal && Universal.LAST_STORE_STORAGE_KEY
+          ? localStorage.getItem(Universal.LAST_STORE_STORAGE_KEY) || ''
+          : '';
+    } catch (e) {
+      saved = '';
+    }
+    const initial = Universal
+      ? Universal.resolveInitialUniversalStoreId({
+          urlStore: fromUrl,
+          savedStore: saved,
+          enabledStores: cloudStoreRows,
+        })
+      : fromUrl || Validate.DEFAULT_HOME_BOARD_STORE_ID || 'c030020';
     sel.innerHTML = '';
     const opt = document.createElement('option');
     opt.value = initial;
@@ -1851,10 +1932,14 @@
 
   function initStoreSelect() {
     if (isCloudPickerMode()) {
-      ensureMinimalCloudStoreSelect();
-      const fromUrl = urlStoreParam();
-      if (fromUrl) {
-        document.getElementById('fld-store').value = fromUrl;
+      initUniversalStoreHostIfCloud();
+      if (!universalStoreHost) {
+        ensureMinimalCloudStoreSelect();
+        const fromUrl = urlStoreParam();
+        const Universal = window.QMS.Controller.UniversalStorePicker;
+        if (fromUrl && Universal && Universal.canOperateStore(fromUrl)) {
+          document.getElementById('fld-store').value = fromUrl;
+        }
       }
       return;
     }
@@ -2040,6 +2125,9 @@
   });
   document.getElementById('fld-store').addEventListener('change', function () {
     updateBoardLinks();
+    if (universalStoreHost && universalStoreHost.isActive()) {
+      return;
+    }
     if (!isCloudPickerMode()) {
       return;
     }
@@ -2452,8 +2540,12 @@
   document.getElementById('fld-tammy').value = JSON.stringify(Validate.TAMMY_SAMPLE_REQUEST, null, 2);
 
   initStoreSelect();
-  if (isCloudPickerMode() && !validateCurrentStoreFormatOrBlock()) {
-    syncActionButtonStates();
+  if (isCloudPickerMode()) {
+    if (validateBlockedUrlStoreParam()) {
+      syncActionButtonStates();
+    } else if (!validateCurrentStoreFormatOrBlock()) {
+      syncActionButtonStates();
+    }
   }
   initSourceSelect();
   initQuickSendSourceSelect();
@@ -2497,6 +2589,9 @@
     },
     refreshStoreListFromCloud: function () {
       return refreshStoreListFromCloud();
+    },
+    getUniversalStoreHost: function () {
+      return universalStoreHost;
     },
     setDevCommandHandler: function (fn) {
       if (!transport || !transport.cloudApi) {

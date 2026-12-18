@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>叫號看板 · 控制端</title>
-    <link rel="stylesheet" href="controller.css?v=20261126a" />
-    <script src="../js/board/today-board.js?v=20261126a"></script>
+    <link rel="stylesheet" href="controller.css?v=20261218a" />
+    <script src="../js/board/today-board.js?v=20261218a"></script>
   </head>
   <body>
     <header class="app-header">
@@ -64,13 +64,54 @@
         ×
       </button>
     </div>
+    <p
+      id="board-preview-live-warning"
+      class="board-preview-live-warning"
+      hidden
+      role="alert"
+      data-testid="board-preview-live-warning"
+    >
+      目前為<strong>正式看板預覽</strong>：內嵌網址會以雲端模式連線，可能取代該門市現場機上盒的看板連線。若只想看版面，請在網址加上
+      <code>?preview=demo</code>。
+    </p>
+    <div class="controller-page-layout" data-testid="controller-page-layout">
     <main class="controller-main" id="main-grid">
-      <section id="sec-store-top" class="card store-top" data-testid="sec-store-top">
-        <h2 class="card-section-title">目前門市</h2>
-        <label class="field-label" for="fld-store">選擇門市
-          <select id="fld-store" data-testid="fld-store"></select>
-        </label>
-        <p class="field-hint store-top-hint">切換門市後會重新連線；綠色標示代表看板目前有心跳。</p>
+      <section id="sec-store-top" class="card universal-store-card store-top" data-testid="sec-store-top" aria-labelledby="universal-store-heading">
+        <h2 class="card-section-title" id="universal-store-heading">門市</h2>
+        <div class="current-store-hero">
+          <span class="hero-label">目前操作門市</span>
+          <div class="hero-store-row">
+            <span id="current-store-id" class="current-store-id" data-testid="current-store-id">—</span>
+            <span id="hero-board-offline" class="hero-offline-badge" hidden data-testid="hero-board-offline">看板尚未連線</span>
+          </div>
+        </div>
+        <span class="store-picker-label" id="store-picker-label">切換門市</span>
+        <div
+          id="store-combobox"
+          class="store-combobox"
+          data-open="0"
+          role="combobox"
+          aria-expanded="false"
+          aria-haspopup="listbox"
+          aria-labelledby="store-picker-label"
+          data-testid="store-combobox"
+        >
+          <button
+            type="button"
+            id="store-combobox-trigger"
+            class="store-combobox-trigger"
+            aria-controls="store-combobox-list"
+            data-testid="store-combobox-trigger"
+          >
+            —
+          </button>
+          <ul id="store-combobox-list" class="store-combobox-list" role="listbox" hidden data-testid="store-combobox-list"></ul>
+        </div>
+        <select id="fld-store" data-testid="fld-store" hidden aria-hidden="true" tabindex="-1"></select>
+        <p class="field-hint store-top-hint">切換門市前會先確認，避免送錯門市；綠色「在線」代表看板目前有心跳。</p>
+        <p id="remember-line" class="remember-hint" data-testid="remember-line">
+          會記住本次選擇的門市（存在本機瀏覽器）。
+        </p>
         <p
           id="store-not-allowed-banner"
           class="store-not-allowed-banner"
@@ -331,6 +372,50 @@
         </div>
       </section>
     </main>
+    <details id="board-preview-details" class="board-preview-panel" open data-testid="board-preview-panel">
+      <summary class="board-preview-summary">門市叫號機畫面預覽</summary>
+      <div class="board-preview-body">
+        <h2 class="board-preview-title">門市叫號機畫面預覽</h2>
+        <p class="board-preview-label">正式版看板網址</p>
+        <p id="board-official-url" class="board-official-url" data-testid="board-official-url"></p>
+        <p id="board-preview-embed-hint" class="board-preview-embed-hint" data-testid="board-preview-embed-hint"></p>
+        <div id="board-preview-scaler" class="board-preview-scaler" data-testid="board-preview-scaler">
+          <div id="board-preview-stage" class="board-preview-stage">
+            <iframe
+              id="board-preview-iframe"
+              class="board-preview-iframe"
+              title="門市叫號機看板預覽"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              data-testid="board-preview-iframe"
+            ></iframe>
+          </div>
+        </div>
+      </div>
+    </details>
+    </div>
+    <div
+      id="switch-store-modal"
+      class="modal-backdrop switch-store-modal"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="switch-store-modal-title"
+      data-testid="switch-store-modal"
+    >
+      <div class="modal-panel">
+        <h2 id="switch-store-modal-title">確定要切換門市？</h2>
+        <p>
+          即將由門市 <span class="store-highlight" id="switch-store-from" data-testid="switch-store-from">—</span>
+          改為 <span class="store-highlight" id="switch-store-to" data-testid="switch-store-to">—</span>。
+          切換後送出的號碼會套用到新門市，請確認是否正確。
+        </p>
+        <div class="modal-actions">
+          <button type="button" id="btn-switch-confirm" class="btn-modal-primary" data-testid="btn-switch-confirm">確認切換</button>
+          <button type="button" id="btn-switch-cancel" class="btn-modal-cancel" data-testid="btn-switch-cancel">取消</button>
+        </div>
+      </div>
+    </div>
     <div
       id="clear-board-modal"
       class="clear-board-modal-backdrop"
@@ -352,42 +437,45 @@
         </div>
       </div>
     </div>
-    <script src="../js/milksha-board.js?v=20261126a"></script>
-    <script src="../js/transport/push-numbers-params.js?v=20261126a"></script>
-    <script src="controller-send-number.js?v=20261126a"></script>
-    <script src="../js/transport/pos-sent-at-clock.js?v=20261126a"></script>
-    <script src="controller-send-timing.js?v=20261126a"></script>
-    <script src="controller-cloud-ticket-readback.js?v=20261126a"></script>
-    <script src="../config/firebase.js?v=20261126a"></script>
-    <script src="../js/transport/paths.js?v=20261126a"></script>
-    <script src="../js/transport/firestore-value.js?v=20261126a"></script>
-    <script src="../js/transport/board-seq.js?v=20261126a"></script>
-    <script src="../js/transport/cloud-settings.js?v=20261126a"></script>
-    <script src="../js/transport/controller-secrets.js?v=20261126a"></script>
-    <script src="../js/transport/config-resolve.js?v=20261126a"></script>
-    <script src="../js/vendor/qrcode-generator.js?v=20261126a"></script>
-    <script src="../js/transport/auth-session.js?v=20261126a"></script>
-    <script src="../js/vendor/md5.min.js?v=20261126a"></script>
-    <script src="../js/transport/milksha-md5.js?v=20261126a"></script>
-    <script src="../js/transport/milksha-pos-sign.js?v=20261126a"></script>
-    <script src="../js/transport/milksha-pos-wire.js?v=20261126a"></script>
-    <script src="../js/transport/json-raw.js?v=20261126a"></script>
-    <script src="../js/transport/dev-command-validation.js?v=20261126a"></script>
-    <script src="../js/transport/controller-command-errors.js?v=20261126a"></script>
-    <script src="../js/transport/board-refresh-after-command.js?v=20261126a"></script>
-    <script src="../js/transport/cloud-api.js?v=20261126a"></script>
-    <script src="../js/transport/firestore-rest.js?v=20261126a"></script>
-    <script src="../js/transport/pos-receiver-validate.js?v=20261126a"></script>
-    <script src="../js/transport/local-poc-coord.js?v=20261126a"></script>
-    <script src="../js/transport/local-cloud-shim.js?v=20261126a"></script>
-    <script src="../js/transport/local-transport.js?v=20261126a"></script>
-    <script src="../js/transport/firestore-transport.js?v=20261126a"></script>
-    <script src="../js/transport/create-transport.js?v=20261126a"></script>
-    <script src="../js/receiver/validate-request.js?v=20261126a"></script>
-    <script src="store-list.js?v=20261126a"></script>
-    <script src="store-simulation.js?v=20261126a"></script>
-    <script src="store-simulation-host.js?v=20261126a"></script>
-    <script src="controller-view.js?v=20261126a"></script>
-    <script src="controller-app.js?v=20261126a"></script>
+    <script src="../js/milksha-board.js?v=20261218a"></script>
+    <script src="../js/transport/push-numbers-params.js?v=20261218a"></script>
+    <script src="controller-send-number.js?v=20261218a"></script>
+    <script src="../js/transport/pos-sent-at-clock.js?v=20261218a"></script>
+    <script src="controller-send-timing.js?v=20261218a"></script>
+    <script src="controller-cloud-ticket-readback.js?v=20261218a"></script>
+    <script src="../config/firebase.js?v=20261218a"></script>
+    <script src="../js/transport/paths.js?v=20261218a"></script>
+    <script src="../js/transport/firestore-value.js?v=20261218a"></script>
+    <script src="../js/transport/board-seq.js?v=20261218a"></script>
+    <script src="../js/transport/cloud-settings.js?v=20261218a"></script>
+    <script src="../js/transport/controller-secrets.js?v=20261218a"></script>
+    <script src="../js/transport/config-resolve.js?v=20261218a"></script>
+    <script src="../js/vendor/qrcode-generator.js?v=20261218a"></script>
+    <script src="../js/transport/auth-session.js?v=20261218a"></script>
+    <script src="../js/vendor/md5.min.js?v=20261218a"></script>
+    <script src="../js/transport/milksha-md5.js?v=20261218a"></script>
+    <script src="../js/transport/milksha-pos-sign.js?v=20261218a"></script>
+    <script src="../js/transport/milksha-pos-wire.js?v=20261218a"></script>
+    <script src="../js/transport/json-raw.js?v=20261218a"></script>
+    <script src="../js/transport/dev-command-validation.js?v=20261218a"></script>
+    <script src="../js/transport/controller-command-errors.js?v=20261218a"></script>
+    <script src="../js/transport/board-refresh-after-command.js?v=20261218a"></script>
+    <script src="../js/transport/cloud-api.js?v=20261218a"></script>
+    <script src="../js/transport/firestore-rest.js?v=20261218a"></script>
+    <script src="../js/transport/pos-receiver-validate.js?v=20261218a"></script>
+    <script src="../js/transport/local-poc-coord.js?v=20261218a"></script>
+    <script src="../js/transport/local-cloud-shim.js?v=20261218a"></script>
+    <script src="../js/transport/local-transport.js?v=20261218a"></script>
+    <script src="../js/transport/firestore-transport.js?v=20261218a"></script>
+    <script src="../js/transport/create-transport.js?v=20261218a"></script>
+    <script src="../js/receiver/validate-request.js?v=20261218a"></script>
+    <script src="store-list.js?v=20261218a"></script>
+    <script src="universal-store-picker.js?v=20261218a"></script>
+    <script src="controller-board-preview.js?v=20261218a"></script>
+    <script src="universal-store-host.js?v=20261218a"></script>
+    <script src="store-simulation.js?v=20261218a"></script>
+    <script src="store-simulation-host.js?v=20261218a"></script>
+    <script src="controller-view.js?v=20261218a"></script>
+    <script src="controller-app.js?v=20261218a"></script>
   </body>
 </html>
