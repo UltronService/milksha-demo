@@ -231,13 +231,13 @@ test.describe('universal controller safety (fake-cloud)', () => {
     }) => {
       const ctx = await browser.newContext();
       const seededLs = 'zz-qa-store-a';
-      await ctx.addInitScript((key, val) => {
+      await ctx.addInitScript(({ key, val }) => {
         try {
           localStorage.setItem(key, val);
         } catch {
           /* ignore */
         }
-      }, LAST_STORE_KEY, seededLs);
+      }, { key: LAST_STORE_KEY, val: seededLs });
       const page = await ctx.newPage();
       await installBundledCloudRouteShim(page);
       const targetUrl = `${BASE}/controller/?mode=cloud&store=${blocked}`;
