@@ -74,16 +74,35 @@ test.describe('universal controller safety (fake-cloud)', () => {
     const ctx = await isolatedCloudContext(browser);
     await warmBoard(ctx, E2E_CLOUD_STORE_ID);
     const page = await ctx.newPage();
-  await page.route('**/listStores', async (route) => {
-      await new Promise((r) => setTimeout(r, 1500));
-      await route.continue();
+    let releaseListStores;
+    const listStoresGate = new Promise((resolve) => {
+      releaseListStores = resolve;
     });
     await installBundledCloudRouteShim(page);
+    await page.route('https://asia-east1-milksha-qms-dev.cloudfunctions.net/listStores', async (route) => {
+      await listStoresGate;
+      const req = route.request();
+      const headers = { ...req.headers() };
+      delete headers.host;
+      const proxyUrl = `http://127.0.0.1:${PORT_CLOUD}/fn/milksha-qms-dev/asia-east1/listStores`;
+      const res = await fetch(proxyUrl, {
+        method: req.method(),
+        headers,
+        body: req.postDataBuffer(),
+      });
+      const body = Buffer.from(await res.arrayBuffer());
+      const outHeaders = {};
+      res.headers.forEach((value, key) => {
+        outHeaders[key] = value;
+      });
+      await route.fulfill({ status: res.status, headers: outHeaders, body });
+    });
     await page.goto(`${BASE}/controller/?mode=cloud`);
     await expect(page.locator('[data-testid="btn-send-numbers"]')).toBeDisabled();
     const earlySrc =
       (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
     expect(earlySrc === '' || earlySrc === 'about:blank').toBe(true);
+    releaseListStores();
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
     const lateSrc =
       (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
