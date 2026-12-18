@@ -484,7 +484,8 @@
 
   function validateCurrentStoreFormatOrBlock() {
     const Universal = window.QMS.Controller.UniversalStorePicker;
-    if (Universal && isCloudPickerMode() && !Universal.canOperateStore(storeId())) {
+    const sidForUniversal = storeId();
+    if (Universal && isCloudPickerMode() && sidForUniversal && !Universal.canOperateStore(sidForUniversal)) {
       storeAccessBlocked = {
         code: 'store_not_allowed',
         message: Universal.MSG_STORE_UNIVERSAL_BLOCKED,

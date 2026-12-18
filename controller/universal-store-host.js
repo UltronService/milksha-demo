@@ -53,10 +53,17 @@
 
     function isPreviewDemoMode() {
       try {
-        return new URLSearchParams(window.location.search).get('preview') === 'demo';
+        if (new URLSearchParams(window.location.search).get('preview') === 'demo') {
+          return true;
+        }
+        const host = window.location.hostname;
+        if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') {
+          return true;
+        }
       } catch (e) {
         return false;
       }
+      return false;
     }
 
     function normalizeStoreId(raw) {
@@ -510,6 +517,7 @@
         if (
           committedStoreId &&
           committedStoreId !== prevId &&
+          prevId &&
           hooks &&
           typeof hooks.onStoreCommitted === 'function'
         ) {
