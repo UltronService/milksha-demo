@@ -179,12 +179,11 @@ test('5b: scale keeps 1080x1920 aspect within panel', function () {
   assert.ok(scale < 1);
 });
 
-test('5c: controller-app routes cloud dev commands through outboundStoreId()', function () {
-  const src = fs.readFileSync(path.join(ROOT, 'controller/controller-app.js'), 'utf8');
-  assert.match(src, /function outboundStoreId\(\)/);
-  assert.match(src, /storeId: outboundStoreId\(\)/);
+test('manual store validation: blocked before format; uppercase fails format', function () {
   const U = loadUniversalPicker();
-  assert.equal(U.storeIdForOutboundRequest('  ZZ-QA-Store-A '), 'zz-qa-store-a');
+  assert.equal(U.canOperateStore('a17'), false);
+  assert.equal(U.isValidManualStoreId('S020500'), false);
+  assert.equal(U.isValidManualStoreId('s020500'), true);
 });
 
 test('blocked store rejects send eligibility', function () {

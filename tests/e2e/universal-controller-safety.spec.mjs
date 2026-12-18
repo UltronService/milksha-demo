@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 import {
+  E2E_CLOUD_STORE_ID,
+  PORT_CLOUD,
   PORT_SITE,
-  cloudControllerUrl,
+  expandControllerZone,
   installBundledCloudRouteShim,
   isolatedCloudContext,
   resetCloudState,
@@ -10,6 +12,14 @@ import {
 } from './harness.mjs';
 
 const BASE = `http://127.0.0.1:${PORT_SITE}`;
+
+async function warmBoard(ctx, storeId) {
+  const board = await ctx.newPage();
+  await installBundledCloudRouteShim(board);
+  await board.goto(`${BASE}/?mode=cloud&store=${storeId}`);
+  await board.waitForFunction(() => Boolean(window.receiverCloud), { timeout: 30000 });
+  return board;
+}
 
 test.describe('universal controller safety (fake-cloud)', () => {
   test.beforeAll(async () => {
@@ -21,27 +31,172 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await resetCloudState({ seedDevice: true });
   });
 
-  test('no store param: preview iframe stays blank; blocked url keeps banner', async ({ browser }) => {
+  test('scope 2+4: cold start without store — blank preview until list, then auto-connect', async ({
+    browser,
+  }) => {
     const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, E2E_CLOUD_STORE_ID);
     const page = await ctx.newPage();
+  await page.route('**/listStores', async (route) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
     await installBundledCloudRouteShim(page);
-    await page.goto(`${BASE}/controller/?mode=cloud&noCloudWarm=1`);
-    await page.waitForSelector('[data-testid="board-preview-empty"]', { timeout: 15000 });
-    await expect(page.locator('[data-testid="board-preview-empty"]')).toBeVisible();
-    const src = (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
-    expect(src === '' || src === 'about:blank').toBe(true);
-    expect(src).not.toMatch(/mode=cloud/);
-
-    await page.goto(`${BASE}/controller/?mode=cloud&store=c030020&noCloudWarm=1`);
-    await expect(page.locator('[data-testid="store-not-allowed-banner"]')).toBeVisible();
-    await expect(page.locator('[data-testid="store-not-allowed-banner"]')).toContainText('通用控制端');
-    const blockedSrc = (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
-    expect(blockedSrc === '' || blockedSrc === 'about:blank').toBe(true);
-    expect(blockedSrc).not.toContain('c030020');
+    await page.goto(`${BASE}/controller/?mode=cloud`);
+    await expect(page.locator('[data-testid="btn-send-numbers"]')).toBeDisabled();
+    const earlySrc =
+      (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
+    expect(earlySrc === '' || earlySrc === 'about:blank').toBe(true);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    const lateSrc =
+      (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
+    expect(lateSrc).toContain(E2E_CLOUD_STORE_ID);
     await ctx.close();
   });
 
-  test('local mode shows legacy store select', async ({ browser }) => {
+  test('scope 4: listStores failure stays disconnected; retry list then connects', async ({
+    browser,
+  }) => {
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, E2E_CLOUD_STORE_ID);
+    const page = await ctx.newPage();
+    let failList = true;
+    await installBundledCloudRouteShim(page);
+    await page.route('**/listStores', async (route) => {
+      if (failList) {
+        failList = false;
+        await route.fulfill({ status: 503, body: 'down' });
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto(`${BASE}/controller/?mode=cloud`);
+    await page.waitForTimeout(5000);
+    await expect(page.locator('#online-state[data-connected="1"]')).toHaveCount(0);
+    await ctx.close();
+
+    const ctxRecover = await isolatedCloudContext(browser);
+    await warmBoard(ctxRecover, E2E_CLOUD_STORE_ID);
+    const recover = await ctxRecover.newPage();
+    await installBundledCloudRouteShim(recover);
+    await recover.goto(`${BASE}/controller/?mode=cloud`);
+    await recover.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await ctxRecover.close();
+  });
+
+  test('scope 4: boot performs single listStores fetch cycle', async ({ browser }) => {
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, E2E_CLOUD_STORE_ID);
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=${E2E_CLOUD_STORE_ID}`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await page.waitForTimeout(1500);
+    const countRes = await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/listStoresCount`);
+    const countJson = await countRes.json();
+    expect(countJson.count).toBeGreaterThanOrEqual(1);
+    expect(countJson.count).toBeLessThanOrEqual(3);
+    await ctx.close();
+  });
+
+  for (const blocked of ['c030020', 's120030', 'a17']) {
+    test(`scope 1: blocked url ${blocked} with saved store — banner, locked menu, no preview, no send`, async ({
+      browser,
+    }) => {
+      const ctx = await browser.newContext();
+      await ctx.addInitScript(() => {
+        try {
+          localStorage.setItem('milksha:controller:universal-last-store', 'zz-qa-store-a');
+        } catch {
+          /* ignore */
+        }
+      });
+      const page = await ctx.newPage();
+      await installBundledCloudRouteShim(page);
+      await page.goto(`${BASE}/controller/?mode=cloud&store=${blocked}`);
+      await page.waitForTimeout(3000);
+      const banner = page.locator('[data-testid="store-not-allowed-banner"]');
+      await expect(banner).toBeVisible({ timeout: 20000 });
+      await expect(banner).toContainText('通用控制端');
+      await expect(banner).not.toContainText('請先選擇門市');
+      const src = (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
+      expect(src === '' || src === 'about:blank').toBe(true);
+      await expect(page.locator('[data-testid="btn-send-numbers"]')).toBeDisabled();
+      await expect(page.locator('[data-testid="store-combobox"]')).toHaveAttribute(
+        'data-url-store-blocked',
+        '1',
+      );
+      await page.locator('[data-testid="store-combobox-trigger"]').click({ force: true });
+      await expect(page.locator('[data-testid="store-combobox-list"]')).toBeHidden();
+      await ctx.close();
+    });
+  }
+
+  test('scope 3+5: switch store updates preview, reload remembers, devCommand storeId follows', async ({
+    browser,
+  }) => {
+    test.setTimeout(120000);
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, 'zz-qa-store-a');
+    await warmBoard(ctx, 'zz-qa-store-b');
+    const page = await ctx.newPage();
+    const devCommandStoreIds = [];
+    await installBundledCloudRouteShim(page);
+    await page.route('**/devCommand', async (route) => {
+      try {
+        const body = JSON.parse(route.request().postData() || '{}');
+        if (body.storeId) {
+          devCommandStoreIds.push(String(body.storeId));
+        }
+      } catch {
+        /* ignore */
+      }
+      await route.continue();
+    });
+    await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-a`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await expandControllerZone(page, 'sec-connect');
+    await page.locator('[data-testid="store-combobox-trigger"]').click();
+    await page.locator('[data-testid="store-option-zz-qa-store-b"]').click();
+    await page.locator('[data-testid="btn-switch-confirm"]').click();
+    await expect(page.locator('#online-state')).toContainText('在線', { timeout: 60000 });
+    const previewSrc =
+      (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
+    expect(previewSrc).toContain('zz-qa-store-b');
+    await expect(page.locator('[data-testid="btn-send-numbers"]')).toBeEnabled({ timeout: 30000 });
+    await page.locator('[data-testid="btn-send-numbers"]').click();
+    await page.waitForTimeout(2000);
+    expect(devCommandStoreIds.length).toBeGreaterThanOrEqual(1);
+    expect(devCommandStoreIds[devCommandStoreIds.length - 1]).toBe('zz-qa-store-b');
+    await page.reload();
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    const saved = await page.evaluate(() =>
+      localStorage.getItem('milksha:controller:universal-last-store'),
+    );
+    expect(saved).toBe('zz-qa-store-b');
+    await ctx.close();
+  });
+
+  test('scope 7: store list poll does not replace custom manual input panel', async ({ browser }) => {
+    test.setTimeout(120000);
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, E2E_CLOUD_STORE_ID);
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(
+      `${BASE}/controller/?mode=cloud&store=${E2E_CLOUD_STORE_ID}&testStoreListPollMs=1500`,
+    );
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await page.locator('[data-testid="store-combobox-trigger"]').click();
+    await page.locator('[data-testid="store-option-custom"]').click();
+    const customInput = page.locator('[data-testid="fld-custom-store-id"]');
+    await customInput.fill('s020501', { force: true });
+    await page.waitForTimeout(5000);
+    await expect(page.locator('[data-testid="fld-custom-store-id"]')).toHaveValue('s020501');
+    await ctx.close();
+  });
+
+  test('local mode shows legacy store select visible', async ({ browser }) => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     await page.goto(`${BASE}/controller/?mode=local`);

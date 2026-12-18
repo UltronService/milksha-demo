@@ -295,8 +295,11 @@ export async function isolatedCloudContext(browser) {
   const ctx = await browser.newContext();
   await ctx.addInitScript(() => {
     try {
-      localStorage.clear();
-      sessionStorage.clear();
+      if (!sessionStorage.getItem('__e2e_ls_cleared')) {
+        localStorage.clear();
+        sessionStorage.clear();
+        sessionStorage.setItem('__e2e_ls_cleared', '1');
+      }
     } catch {
       /* ignore */
     }
@@ -638,13 +641,8 @@ export async function fillControllerDevField(page, fieldId, value) {
 }
 
 export async function selectControllerDevField(page, fieldId, value) {
-  const field = page.locator(`#${fieldId}`);
-  if (fieldId === 'fld-store') {
-    await field.waitFor({ state: 'attached' });
-    await field.selectOption(value, { force: true });
-    return;
-  }
   await ensureZonesExpandedForElement(page, fieldId);
+  const field = page.locator(`#${fieldId}`);
   await expect(field).toBeVisible();
   await field.selectOption(value);
 }

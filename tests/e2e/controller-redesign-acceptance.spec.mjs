@@ -28,7 +28,7 @@ test('redesign: local store options limited to c030020 and a17', async ({ browse
   const ctx = await freshContext(browser);
   const page = await ctx.newPage();
   await page.goto(LOCAL_CTRL);
-  await page.waitForSelector('[data-testid="fld-store"]', { state: 'attached' });
+  await page.waitForSelector('[data-testid="fld-store"]', { state: 'visible' });
   const values = await page.locator('#fld-store option').evaluateAll((opts) =>
     opts.map((o) => o.value).sort(),
   );

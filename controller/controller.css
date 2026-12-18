@@ -921,6 +921,12 @@ ul {
   font-weight: 700;
 }
 
+.store-combobox[data-url-store-blocked='1'] .store-combobox-trigger {
+  pointer-events: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .store-combobox {
   position: relative;
 }

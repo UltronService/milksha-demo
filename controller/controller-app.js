@@ -397,6 +397,13 @@
     if (!btn || !btn.id) {
       return '';
     }
+    if (
+      isUrlStoreParamBlocked() &&
+      (btn.hasAttribute('data-requires-connect') || POS_SEND_BUTTON_IDS.has(btn.id))
+    ) {
+      const Universal = window.QMS.Controller.UniversalStorePicker;
+      return Universal ? Universal.MSG_STORE_UNIVERSAL_BLOCKED : '此店編無法使用通用控制端';
+    }
     if (storeAccessBlocked && storeAccessBlocked.message) {
       if (btn.hasAttribute('data-requires-connect') || POS_SEND_BUTTON_IDS.has(btn.id)) {
         return storeAccessBlocked.message;
@@ -549,10 +556,46 @@
     };
     hideCommandErrorAlert();
     showStoreNotAllowedBanner(Universal.MSG_STORE_UNIVERSAL_BLOCKED);
+    syncUniversalUrlStoreMenuLock();
     return true;
   }
 
+  let suppressUniversalStoreHostNotify = false;
+
+  function isCloudPendingStorePickBlock() {
+    return (
+      isCloudPickerMode() &&
+      storeAccessBlocked &&
+      storeAccessBlocked.code === 'store_id_missing' &&
+      !outboundStoreId()
+    );
+  }
+
+  function syncUniversalUrlStoreMenuLock() {
+    if (universalStoreHost && typeof universalStoreHost.syncUrlStoreMenuLock === 'function') {
+      universalStoreHost.syncUrlStoreMenuLock();
+    }
+  }
+
+  function ensureUrlStoreBlockedState() {
+    const Universal = window.QMS.Controller.UniversalStorePicker;
+    if (!Universal || !isUrlStoreParamBlocked()) {
+      return;
+    }
+    storeAccessBlocked = {
+      code: 'url_store_blocked',
+      message: Universal.MSG_STORE_UNIVERSAL_BLOCKED,
+    };
+    hideCommandErrorAlert();
+    showStoreNotAllowedBanner(Universal.MSG_STORE_UNIVERSAL_BLOCKED);
+    syncUniversalUrlStoreMenuLock();
+  }
+
   function validateCurrentStoreFormatOrBlock() {
+    if (isUrlStoreParamBlocked()) {
+      ensureUrlStoreBlockedState();
+      return false;
+    }
     const Universal = window.QMS.Controller.UniversalStorePicker;
     const sidForUniversal = storeId();
     if (Universal && isCloudPickerMode() && sidForUniversal && !Universal.canOperateStore(sidForUniversal)) {
@@ -570,6 +613,10 @@
     const sid = storeId();
     if (!sid) {
       if (isCloudPickerMode()) {
+        if (isUrlStoreParamBlocked()) {
+          ensureUrlStoreBlockedState();
+          return false;
+        }
         storeAccessBlocked = { code: 'store_id_missing', message: '請先選擇門市' };
         hideCommandErrorAlert();
         showStoreNotAllowedBanner('請先選擇門市');
@@ -640,14 +687,14 @@
   }
 
   function requireConnect() {
-    if (isCloudPickerMode() && !storeId()) {
-      showUserBanner('請先選擇門市');
-      syncActionButtonStates();
-      return false;
-    }
     if (isUrlStoreParamBlocked()) {
       const Universal = window.QMS.Controller.UniversalStorePicker;
       showUserBanner(Universal ? Universal.MSG_STORE_UNIVERSAL_BLOCKED : '此店編無法使用通用控制端');
+      syncActionButtonStates();
+      return false;
+    }
+    if (isCloudPickerMode() && !storeId()) {
+      showUserBanner('請先選擇門市');
       syncActionButtonStates();
       return false;
     }
@@ -997,6 +1044,43 @@
       return Universal.storeIdForOutboundRequest(sid);
     }
     return sid;
+  }
+
+  function cloudAuthBootstrapStoreId() {
+    const outbound = outboundStoreId();
+    if (outbound && StoreList && StoreList.isValidStoreIdFormat(outbound)) {
+      return outbound;
+    }
+    const Universal = window.QMS.Controller.UniversalStorePicker;
+    let saved = '';
+    try {
+      saved =
+        Universal && Universal.readUniversalLastStore
+          ? Universal.readUniversalLastStore(window.localStorage)
+          : '';
+    } catch (e) {
+      saved = '';
+    }
+    if (saved && StoreList && StoreList.isValidStoreIdFormat(saved) && Universal.canOperateStore(saved)) {
+      return Universal.storeIdForOutboundRequest(saved);
+    }
+    try {
+      const host = window.location && window.location.hostname;
+      const local = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+      if (local && StoreList && StoreList.isValidStoreIdFormat('zz-qa-store-a')) {
+        return 'zz-qa-store-a';
+      }
+    } catch (e) {
+      /* ignore */
+    }
+    return outbound;
+  }
+
+  function transportStoreIdForCloudAuth() {
+    if (!isCloudPickerMode()) {
+      return outboundStoreId();
+    }
+    return cloudAuthBootstrapStoreId();
   }
 
   function publishLocalPocTargetFromForm() {
@@ -1565,6 +1649,11 @@
       await connect();
       return;
     }
+    if (isUrlStoreParamBlocked()) {
+      ensureUrlStoreBlockedState();
+      syncActionButtonStates();
+      return;
+    }
     if (storeAccessBlocked) {
       syncActionButtonStates();
       return;
@@ -1646,7 +1735,7 @@
     cloudAuthWarmKey = fingerprint;
     cloudAuthWarmPromise = null;
     transport = window.QMS.Transport.createTransport(transportMode, {
-      storeId: outboundStoreId(),
+      storeId: transportStoreIdForCloudAuth(),
       config: config,
       role: 'controller',
       deviceId: 'controller-web',
@@ -1670,18 +1759,21 @@
     if (connectInFlight) {
       return;
     }
-    if (storeAccessBlocked) {
+    if (isUrlStoreParamBlocked()) {
+      ensureUrlStoreBlockedState();
+      syncActionButtonStates();
+      return;
+    }
+    if (storeAccessBlocked && !isCloudPendingStorePickBlock()) {
       syncActionButtonStates();
       return;
     }
     syncBundledApiKeyFromStorage();
     connectInFlight = true;
     setConnectButtonDisabled(true);
-    if (!isUrlStoreParamBlocked()) {
-      clearStoreAccessBlocked();
-      hideStoreNotAllowedBanner();
-    }
-    if (isCloudPickerMode() && !validateCurrentStoreFormatOrBlock()) {
+    clearStoreAccessBlocked();
+    hideStoreNotAllowedBanner();
+    if (isCloudPickerMode() && outboundStoreId() && !validateCurrentStoreFormatOrBlock()) {
       connectInFlight = false;
       setConnectButtonDisabled(false);
       setConnectedState(false, '');
@@ -1716,12 +1808,13 @@
     const fingerprint = cloudConnectFingerprint(transportMode, config);
     const reuseWarmTransport =
       allowWarmTransportReuse && transport && cloudAuthWarmKey === fingerprint;
+    const authStoreUsedForTransport = transportStoreIdForCloudAuth();
     if (!reuseWarmTransport) {
       disposeTransport();
       cloudAuthWarmKey = '';
       cloudAuthWarmPromise = null;
       transport = window.QMS.Transport.createTransport(transportMode, {
-        storeId: outboundStoreId(),
+        storeId: authStoreUsedForTransport,
         config: config,
         role: 'controller',
         deviceId: 'controller-web',
@@ -1735,13 +1828,26 @@
       } else if (transport.session && transport.session.ensureIdToken) {
         await transport.session.ensureIdToken();
       }
-      connected = true;
-      if (!isUrlStoreParamBlocked()) {
-        hideStoreNotAllowedBanner();
-      }
       await ensureLocalPocDeviceStub();
+      const outboundBeforeList = outboundStoreId();
+      const sessionAfterAuth = transport && transport.session ? transport.session : null;
       if (mode === 'cloud') {
-        await refreshStoreListFromCloud();
+        suppressUniversalStoreHostNotify = true;
+        try {
+          await refreshStoreListFromCloud();
+        } finally {
+          suppressUniversalStoreHostNotify = false;
+        }
+        const outboundAfterList = outboundStoreId();
+        if (!outboundAfterList) {
+          validateCurrentStoreFormatOrBlock();
+          connected = false;
+          setConnectedState(false, '');
+          connectInFlight = false;
+          setConnectButtonDisabled(false);
+          syncActionButtonStates();
+          return;
+        }
         if (!validateCurrentStoreFormatOrBlock()) {
           connected = false;
           setConnectedState(false, '');
@@ -1750,8 +1856,24 @@
           syncActionButtonStates();
           return;
         }
+        const transportNeedsRebind =
+          Boolean(outboundAfterList) &&
+          (!outboundBeforeList ||
+            outboundAfterList !== outboundBeforeList ||
+            authStoreUsedForTransport !== outboundAfterList);
+        if (transportNeedsRebind && sessionAfterAuth) {
+          disposeTransport();
+          transport = window.QMS.Transport.Firestore.createFirestoreTransport({
+            storeId: outboundStoreId(),
+            config: config,
+            session: sessionAfterAuth,
+          });
+        }
         startStoreListPolling();
       }
+      connected = true;
+      hideStoreNotAllowedBanner();
+      setConnectedState(true, mode);
       await refreshBoardLists();
       await pollDevice();
       pushLog({ summary: '連線 ' + mode + ' store=' + storeId() + ' device=' + deviceId });
@@ -1974,21 +2096,29 @@
         lastHeartbeatAt = '';
         boardLinkHint = '';
         updateBoardLinks();
+        if (!connected) {
+          connect().catch(function () {});
+          return;
+        }
         reconnectCloudForStoreChange().catch(function () {});
       },
       onInitialStoreResolved: function () {
-        if (!isCloudPickerMode() || isUrlStoreParamBlocked()) {
+        if (!isCloudPickerMode() || suppressUniversalStoreHostNotify || connectInFlight) {
+          return;
+        }
+        if (isUrlStoreParamBlocked()) {
           return;
         }
         if (!connected) {
+          connect().catch(function () {});
           return;
         }
         reconnectCloudForStoreChange().catch(function () {});
       },
     });
     universalStoreHost.wireEvents();
-    universalStoreHost.setCloudStores([], storeId());
     universalStoreHost.bootstrap();
+    syncUniversalUrlStoreMenuLock();
   }
 
   function renderCloudStoreSelect(stores, selectedId) {
@@ -2675,9 +2805,12 @@
   }
   initStoreSelect();
   if (isCloudPickerMode()) {
-    if (storeAccessBlocked) {
+    if (isUrlStoreParamBlocked()) {
+      syncUniversalUrlStoreMenuLock();
+    }
+    if (storeAccessBlocked && !isCloudPendingStorePickBlock()) {
       syncActionButtonStates();
-    } else if (!validateCurrentStoreFormatOrBlock()) {
+    } else if (outboundStoreId() && !validateCurrentStoreFormatOrBlock()) {
       syncActionButtonStates();
     }
   }
@@ -2721,6 +2854,9 @@
     getTransport: function () {
       return transport;
     },
+    connect: function () {
+      return connect();
+    },
     refreshStoreListFromCloud: function () {
       return refreshStoreListFromCloud();
     },
@@ -2751,7 +2887,9 @@
       syncActionButtonStates();
     }
     allowWarmTransportReuse = true;
-    if (storeAccessBlocked) {
+    const skipAutoConnectForBlock =
+      storeAccessBlocked && isUrlStoreParamBlocked() === false && !isCloudPendingStorePickBlock();
+    if (skipAutoConnectForBlock) {
       autoConnectPending = false;
       syncActionButtonStates();
     } else {
@@ -2763,6 +2901,9 @@
       .finally(function () {
         allowWarmTransportReuse = false;
         autoConnectPending = false;
+        if (isUrlStoreParamBlocked()) {
+          syncUniversalUrlStoreMenuLock();
+        }
         syncActionButtonStates();
       });
     }

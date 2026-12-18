@@ -152,6 +152,29 @@
       return U && U.isBlockedUrlStoreParam ? U.isBlockedUrlStoreParam(readUrlStore()) : false;
     }
 
+    function isUrlStoreMenuLocked() {
+      return urlStoreParamBlocksUniversal();
+    }
+
+    function syncUrlStoreMenuLock() {
+      const locked = isUrlStoreMenuLocked();
+      if (els.trigger) {
+        els.trigger.disabled = locked;
+        if (locked) {
+          els.trigger.setAttribute('disabled', '');
+        } else {
+          els.trigger.removeAttribute('disabled');
+        }
+        els.trigger.setAttribute('aria-disabled', locked ? 'true' : 'false');
+      }
+      if (els.combobox) {
+        els.combobox.dataset.urlStoreBlocked = locked ? '1' : '0';
+        if (locked) {
+          setComboboxOpen(false);
+        }
+      }
+    }
+
     function clearBoardPreviewIframe() {
       if (!(els.boardIframe instanceof HTMLIFrameElement)) {
         return;
@@ -251,10 +274,14 @@
       const row = cloudRows.find(function (s) { return s.storeId === id; });
       const U = Universal();
       els.trigger.textContent = row ? U.formatUniversalStoreOptionLabel(row) : id || '—';
+      syncUrlStoreMenuLock();
     }
 
     function setComboboxOpen(open) {
       if (!els.combobox || !els.list || !els.trigger) {
+        return;
+      }
+      if (!open && menuMode === 'custom') {
         return;
       }
       els.combobox.dataset.open = open ? '1' : '0';
@@ -266,6 +293,9 @@
     }
 
     function showCustomInputPanel() {
+      if (isUrlStoreMenuLocked()) {
+        return;
+      }
       menuMode = 'custom';
       if (!els.list) {
         return;
@@ -307,18 +337,20 @@
           if (!(input instanceof HTMLInputElement)) {
             return;
           }
-          const candidate = normalizeStoreId(input.value);
-          if (!U.isValidManualStoreId(candidate)) {
-            input.setAttribute('aria-invalid', 'true');
-            if (err) {
-              err.hidden = false;
-            }
-            return;
-          }
+          const rawInput = String(input.value || '').trim();
+          const candidate = normalizeStoreId(rawInput);
           if (!U.canOperateStore(candidate)) {
             input.setAttribute('aria-invalid', 'true');
             if (err) {
               err.textContent = U.MSG_STORE_UNIVERSAL_BLOCKED;
+              err.hidden = false;
+            }
+            return;
+          }
+          if (!U.isValidManualStoreId(rawInput)) {
+            input.setAttribute('aria-invalid', 'true');
+            if (err) {
+              err.textContent = '格式須為 1 個小寫英文字母加 6 位數字（例：s020500）。';
               err.hidden = false;
             }
             return;
@@ -335,6 +367,9 @@
     }
 
     function buildOptionList() {
+      if (menuMode === 'custom') {
+        return;
+      }
       menuMode = 'list';
       if (!els.list) {
         return;
@@ -364,7 +399,8 @@
           badge.className = 'store-option-badge';
           badge.textContent = '測試';
           btn.appendChild(badge);
-        } else if (store.online) {
+        }
+        if (store.online) {
           const badge = document.createElement('span');
           badge.className = 'store-option-badge online';
           badge.textContent = '在線';
@@ -390,6 +426,9 @@
       customBtn.setAttribute('data-testid', 'store-option-custom');
       customBtn.textContent = '輸入其他店編號';
       customBtn.addEventListener('click', function () {
+        if (isUrlStoreMenuLocked()) {
+          return;
+        }
         showCustomInputPanel();
       });
       footerLi.appendChild(customBtn);
@@ -397,6 +436,9 @@
     }
 
     function onStoreOptionPick(nextId) {
+      if (isUrlStoreMenuLocked()) {
+        return;
+      }
       const normalized = normalizeStoreId(nextId);
       const U = Universal();
       if (!U.canOperateStore(normalized)) {
@@ -409,7 +451,7 @@
       }
       pendingStoreId = normalized;
       if (els.switchFrom) {
-        els.switchFrom.textContent = committedStoreId;
+        els.switchFrom.textContent = committedStoreId || '尚未選擇';
       }
       if (els.switchTo) {
         els.switchTo.textContent = normalized;
@@ -432,6 +474,9 @@
      * @param {{ skipPersist?: boolean, skipNotify?: boolean }} [opts]
      */
     function applyStore(storeId, opts) {
+      if (isUrlStoreMenuLocked()) {
+        return;
+      }
       const U = Universal();
       const id = normalizeStoreId(storeId);
       if (!U.canOperateStore(id)) {
@@ -462,6 +507,9 @@
     function wireEvents() {
       if (els.trigger) {
         els.trigger.addEventListener('click', function () {
+          if (isUrlStoreMenuLocked()) {
+            return;
+          }
           const open = els.combobox && els.combobox.dataset.open === '1';
           setComboboxOpen(!open);
           if (!open) {
@@ -544,6 +592,11 @@
         const U = Universal();
         cloudRows = SL && SL.filterStoresForUniversalPicker ? SL.filterStoresForUniversalPicker(stores || []) : stores || [];
         enabledIds = new Set(cloudRows.map(function (s) { return s.storeId; }));
+        if (menuMode === 'custom') {
+          syncUrlStoreMenuLock();
+          return;
+        }
+        syncUrlStoreMenuLock();
         if (urlStoreParamBlocksUniversal()) {
           committedStoreId = '';
           renderHero('');
@@ -631,6 +684,7 @@
         cancelPendingSwitch();
       },
       layoutBoardPreview: scheduleBoardPreviewLayout,
+      syncUrlStoreMenuLock: syncUrlStoreMenuLock,
     };
   }
 
