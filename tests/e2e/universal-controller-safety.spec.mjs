@@ -12,6 +12,19 @@ import {
 } from './harness.mjs';
 
 const BASE = `http://127.0.0.1:${PORT_SITE}`;
+const BLOCKED_STORE_IDS = ['c030020', 's120030', 'a17'];
+const OFF_LIST_STORE_ID = 's020501';
+const LAST_STORE_KEY = 'milksha:controller:universal-last-store';
+
+/** @param {import('@playwright/test').Page} page */
+async function readMenuStoreOptionIds(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid^="store-option-"]')]
+      .map((el) => el.getAttribute('data-testid') || '')
+      .filter((id) => id.startsWith('store-option-') && id !== 'store-option-custom')
+      .map((id) => id.replace('store-option-', '')),
+  );
+}
 
 async function warmBoard(ctx, storeId) {
   const board = await ctx.newPage();
@@ -31,7 +44,40 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await resetCloudState({ seedDevice: true });
   });
 
-  test('scope 2: Pages-equivalent cold start — auth bootstrap store then list/connect', async ({
+  test('1 — enabled menu lists only enabled stores (excludes s120030 a17 c030020)', async ({
+    browser,
+  }) => {
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, E2E_CLOUD_STORE_ID);
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=${E2E_CLOUD_STORE_ID}`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await page.locator('[data-testid="store-combobox-trigger"]').click();
+    const ids = await readMenuStoreOptionIds(page);
+    expect(ids.length).toBeGreaterThan(0);
+    for (const blocked of BLOCKED_STORE_IDS) {
+      expect(ids).not.toContain(blocked);
+    }
+    await ctx.close();
+  });
+
+  test('2 — ?store= selects that store on load', async ({ browser }) => {
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, 'zz-qa-store-b');
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-b`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await expect(page.locator('[data-testid="current-store-id"]')).toHaveText('zz-qa-store-b');
+    const committed = await page.evaluate(() =>
+      window.__controller.getUniversalStoreHost().getCommittedStoreId(),
+    );
+    expect(committed).toBe('zz-qa-store-b');
+    await ctx.close();
+  });
+
+  test('cold start — Pages-equivalent auth bootstrap then list/connect', async ({
     browser,
   }) => {
     const ctx = await isolatedCloudContext(browser);
@@ -55,7 +101,7 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await ctx.close();
   });
 
-  test('scope 2: cold start uses auth bootstrap store for devLogin (not UI store)', async ({
+  test('cold start — devLogin uses zz-qa-store-a bootstrap when UI store empty', async ({
     browser,
   }) => {
     const ctx = await isolatedCloudContext(browser);
@@ -80,7 +126,7 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await ctx.close();
   });
 
-  test('scope 1: invalid url store format — no preview embed, send blocked', async ({ browser }) => {
+  test('4 — invalid url store format blocks preview and send', async ({ browser }) => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     await installBundledCloudRouteShim(page);
@@ -92,7 +138,7 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await ctx.close();
   });
 
-  test('scope 2+4: cold start without store — blank preview until list, then auto-connect', async ({
+  test('cold start — blank preview until list then auto-connect', async ({
     browser,
   }) => {
     const ctx = await isolatedCloudContext(browser);
@@ -134,7 +180,7 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await ctx.close();
   });
 
-  test('scope 4: listStores failure stays disconnected; retry list then connects', async ({
+  test('cold start — listStores failure then fresh page connects', async ({
     browser,
   }) => {
     const ctx = await isolatedCloudContext(browser);
@@ -164,7 +210,7 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await ctxRecover.close();
   });
 
-  test('scope 4: boot performs single listStores fetch cycle', async ({ browser }) => {
+  test('cold start — single listStores fetch on boot with store in url', async ({ browser }) => {
     const ctx = await isolatedCloudContext(browser);
     await warmBoard(ctx, E2E_CLOUD_STORE_ID);
     const page = await ctx.newPage();
@@ -179,22 +225,30 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await ctx.close();
   });
 
-  for (const blocked of ['c030020', 's120030', 'a17']) {
-    test(`scope 1: blocked url ${blocked} with saved store — banner, locked menu, no preview, no send`, async ({
+  for (const blocked of BLOCKED_STORE_IDS) {
+    test(`1 — blocked url ${blocked} keeps url and localStorage unchanged`, async ({
       browser,
     }) => {
       const ctx = await browser.newContext();
-      await ctx.addInitScript(() => {
+      const seededLs = 'zz-qa-store-a';
+      await ctx.addInitScript((key, val) => {
         try {
-          localStorage.setItem('milksha:controller:universal-last-store', 'zz-qa-store-a');
+          localStorage.setItem(key, val);
         } catch {
           /* ignore */
         }
-      });
+      }, LAST_STORE_KEY, seededLs);
       const page = await ctx.newPage();
       await installBundledCloudRouteShim(page);
-      await page.goto(`${BASE}/controller/?mode=cloud&store=${blocked}`);
+      const targetUrl = `${BASE}/controller/?mode=cloud&store=${blocked}`;
+      await page.goto(targetUrl);
       await page.waitForTimeout(3000);
+      expect(page.url()).toBe(targetUrl);
+      const lsAfter = await page.evaluate(
+        (key) => localStorage.getItem(key),
+        LAST_STORE_KEY,
+      );
+      expect(lsAfter).toBe(seededLs);
       const banner = page.locator('[data-testid="store-not-allowed-banner"]');
       await expect(banner).toBeVisible({ timeout: 20000 });
       await expect(banner).toContainText('通用控制端');
@@ -217,7 +271,7 @@ test.describe('universal controller safety (fake-cloud)', () => {
     });
   }
 
-  test('scope 4: manual custom input blank shows format error not blocked message', async ({
+  test('4 — manual input blank shows format hint not blocked message', async ({
     browser,
   }) => {
     const ctx = await isolatedCloudContext(browser);
@@ -236,9 +290,37 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await ctx.close();
   });
 
-  test('scope 3+5: switch store syncs URL, reload keeps new store, devCommand storeId follows', async ({
+  test('3 — confirm switch persists localStorage; reload without ?store= restores store', async ({
     browser,
   }) => {
+    test.setTimeout(120000);
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, 'zz-qa-store-a');
+    await warmBoard(ctx, 'zz-qa-store-b');
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-a`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await page.locator('[data-testid="store-combobox-trigger"]').click();
+    await page.locator('[data-testid="store-option-zz-qa-store-b"]').click();
+    await expect(page.locator('[data-testid="switch-store-modal"]')).toBeVisible();
+    await page.locator('[data-testid="btn-switch-confirm"]').click();
+    await expect(page.locator('#online-state')).toContainText('在線', { timeout: 60000 });
+    const savedAfterConfirm = await page.evaluate(
+      (key) => localStorage.getItem(key),
+      LAST_STORE_KEY,
+    );
+    expect(savedAfterConfirm).toBe('zz-qa-store-b');
+    await expect(page).toHaveURL(/store=zz-qa-store-b/);
+    await page.goto(`${BASE}/controller/?mode=cloud`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await expect(page.locator('[data-testid="current-store-id"]')).toHaveText('zz-qa-store-b');
+    const savedNoUrl = await page.evaluate((key) => localStorage.getItem(key), LAST_STORE_KEY);
+    expect(savedNoUrl).toBe('zz-qa-store-b');
+    await ctx.close();
+  });
+
+  test('5 — preview iframe and devCommand storeId follow selected store', async ({ browser }) => {
     test.setTimeout(120000);
     const ctx = await isolatedCloudContext(browser);
     await warmBoard(ctx, 'zz-qa-store-a');
@@ -272,20 +354,10 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await page.waitForTimeout(2000);
     expect(devCommandStoreIds.length).toBeGreaterThanOrEqual(1);
     expect(devCommandStoreIds[devCommandStoreIds.length - 1]).toBe('zz-qa-store-b');
-    await expect(page).toHaveURL(/store=zz-qa-store-b/);
-    await page.reload();
-    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
-    const committedAfterReload = await page.evaluate(() =>
-      window.__controller.getUniversalStoreHost().getCommittedStoreId(),
-    );
-    expect(committedAfterReload).toBe('zz-qa-store-b');
-    const previewAfterReload =
-      (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
-    expect(previewAfterReload).toContain('zz-qa-store-b');
     await ctx.close();
   });
 
-  test('scope 3: cancel store switch keeps original store and localStorage', async ({ browser }) => {
+  test('3 — cancel switch keeps original store and does not write localStorage', async ({ browser }) => {
     const ctx = await isolatedCloudContext(browser);
     await warmBoard(ctx, 'zz-qa-store-a');
     await warmBoard(ctx, 'zz-qa-store-b');
@@ -293,25 +365,26 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await installBundledCloudRouteShim(page);
     await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-a`);
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
-    await page.evaluate(() =>
-      localStorage.setItem('milksha:controller:universal-last-store', 'zz-qa-store-a'),
-    );
+    const lsBefore = await page.evaluate((key) => localStorage.getItem(key), LAST_STORE_KEY);
     await page.locator('[data-testid="store-combobox-trigger"]').click();
     await page.locator('[data-testid="store-option-zz-qa-store-b"]').click();
+    await expect(page.locator('[data-testid="switch-store-modal"]')).toBeVisible();
     await page.locator('[data-testid="btn-switch-cancel"]').click();
     const committed = await page.evaluate(() =>
       window.__controller.getUniversalStoreHost().getCommittedStoreId(),
     );
     expect(committed).toBe('zz-qa-store-a');
-    const saved = await page.evaluate(() =>
-      localStorage.getItem('milksha:controller:universal-last-store'),
-    );
-    expect(saved).toBe('zz-qa-store-a');
+    const lsAfter = await page.evaluate((key) => localStorage.getItem(key), LAST_STORE_KEY);
+    expect(lsAfter).toBe(lsBefore);
+    await expect(page.locator('[data-testid="current-store-id"]')).toHaveText('zz-qa-store-a');
+    const previewSrc =
+      (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
+    expect(previewSrc).toContain('zz-qa-store-a');
     await expect(page).toHaveURL(/store=zz-qa-store-a/);
     await ctx.close();
   });
 
-  test('scope 4: manual off-list store shows 看板尚未連線 badge after confirm', async ({
+  test('4 — off-list manual store shows 看板尚未連線 badge beside store id', async ({
     browser,
   }) => {
     const ctx = await isolatedCloudContext(browser);
@@ -321,12 +394,16 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await page.goto(`${BASE}/controller/?mode=cloud&store=${E2E_CLOUD_STORE_ID}`);
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
     await page.locator('[data-testid="store-combobox-trigger"]').click();
+    const menuIds = await readMenuStoreOptionIds(page);
+    expect(menuIds).not.toContain(OFF_LIST_STORE_ID);
     await page.locator('[data-testid="store-option-custom"]').click();
-    await page.locator('[data-testid="fld-custom-store-id"]').fill('s020501');
+    await page.locator('[data-testid="fld-custom-store-id"]').fill(OFF_LIST_STORE_ID);
     await page.locator('[data-testid="btn-custom-submit"]').click();
     await page.locator('[data-testid="btn-switch-confirm"]').click();
-    await expect(page.locator('[data-testid="hero-board-offline"]')).toBeVisible();
-    await expect(page.locator('[data-testid="hero-board-offline"]')).toContainText('看板尚未連線');
+    const heroRow = page.locator('.hero-store-row');
+    await expect(heroRow.locator('[data-testid="current-store-id"]')).toHaveText(OFF_LIST_STORE_ID);
+    await expect(heroRow.locator('[data-testid="hero-board-offline"]')).toBeVisible();
+    await expect(heroRow.locator('[data-testid="hero-board-offline"]')).toHaveText('看板尚未連線');
     await ctx.close();
   });
 
