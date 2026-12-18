@@ -1628,13 +1628,13 @@
       hideStoreNotAllowedBanner();
       await ensureLocalPocDeviceStub();
       await refreshBoardLists();
-      await pollDevice();
-      pushLog({ summary: '連線 ' + mode + ' store=' + storeId() + ' device=' + deviceId });
-      startPolling();
       if (mode === 'cloud') {
         await refreshStoreListFromCloud();
         startStoreListPolling();
       }
+      await pollDevice();
+      pushLog({ summary: '連線 ' + mode + ' store=' + storeId() + ' device=' + deviceId });
+      startPolling();
       await mergeCloudLogs();
     } catch (e) {
       setConnectedState(false, '');
