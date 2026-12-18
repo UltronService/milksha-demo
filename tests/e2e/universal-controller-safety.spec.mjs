@@ -236,7 +236,7 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await ctx.close();
   });
 
-  test('scope 3+5: switch store updates preview, reload remembers, devCommand storeId follows', async ({
+  test('scope 3+5: switch store syncs URL, reload keeps new store, devCommand storeId follows', async ({
     browser,
   }) => {
     test.setTimeout(120000);
@@ -272,16 +272,65 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await page.waitForTimeout(2000);
     expect(devCommandStoreIds.length).toBeGreaterThanOrEqual(1);
     expect(devCommandStoreIds[devCommandStoreIds.length - 1]).toBe('zz-qa-store-b');
+    await expect(page).toHaveURL(/store=zz-qa-store-b/);
     await page.reload();
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
-    const saved = await page.evaluate(() =>
-      localStorage.getItem('milksha:controller:universal-last-store'),
+    const committedAfterReload = await page.evaluate(() =>
+      window.__controller.getUniversalStoreHost().getCommittedStoreId(),
     );
-    expect(saved).toBe('zz-qa-store-b');
+    expect(committedAfterReload).toBe('zz-qa-store-b');
+    const previewAfterReload =
+      (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
+    expect(previewAfterReload).toContain('zz-qa-store-b');
     await ctx.close();
   });
 
-  test('scope 7: store list poll does not replace custom manual input panel', async ({ browser }) => {
+  test('scope 3: cancel store switch keeps original store and localStorage', async ({ browser }) => {
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, 'zz-qa-store-a');
+    await warmBoard(ctx, 'zz-qa-store-b');
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-a`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await page.evaluate(() =>
+      localStorage.setItem('milksha:controller:universal-last-store', 'zz-qa-store-a'),
+    );
+    await page.locator('[data-testid="store-combobox-trigger"]').click();
+    await page.locator('[data-testid="store-option-zz-qa-store-b"]').click();
+    await page.locator('[data-testid="btn-switch-cancel"]').click();
+    const committed = await page.evaluate(() =>
+      window.__controller.getUniversalStoreHost().getCommittedStoreId(),
+    );
+    expect(committed).toBe('zz-qa-store-a');
+    const saved = await page.evaluate(() =>
+      localStorage.getItem('milksha:controller:universal-last-store'),
+    );
+    expect(saved).toBe('zz-qa-store-a');
+    await expect(page).toHaveURL(/store=zz-qa-store-a/);
+    await ctx.close();
+  });
+
+  test('scope 4: manual off-list store shows 看板尚未連線 badge after confirm', async ({
+    browser,
+  }) => {
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, E2E_CLOUD_STORE_ID);
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=${E2E_CLOUD_STORE_ID}`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await page.locator('[data-testid="store-combobox-trigger"]').click();
+    await page.locator('[data-testid="store-option-custom"]').click();
+    await page.locator('[data-testid="fld-custom-store-id"]').fill('s020501');
+    await page.locator('[data-testid="btn-custom-submit"]').click();
+    await page.locator('[data-testid="btn-switch-confirm"]').click();
+    await expect(page.locator('[data-testid="hero-board-offline"]')).toBeVisible();
+    await expect(page.locator('[data-testid="hero-board-offline"]')).toContainText('看板尚未連線');
+    await ctx.close();
+  });
+
+  test('store list poll does not replace custom manual input panel', async ({ browser }) => {
     test.setTimeout(120000);
     const ctx = await isolatedCloudContext(browser);
     await warmBoard(ctx, E2E_CLOUD_STORE_ID);

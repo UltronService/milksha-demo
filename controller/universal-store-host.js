@@ -499,6 +499,9 @@
         els.switchModal.hidden = true;
       }
       updateBoardPreview(id);
+      if (!opts || !opts.skipPersist) {
+        syncCommittedStoreUrlParam(id);
+      }
       if ((!opts || !opts.skipNotify) && hooks && typeof hooks.onStoreCommitted === 'function') {
         hooks.onStoreCommitted(id);
       }
@@ -579,6 +582,25 @@
         return new URLSearchParams(window.location.search).get('store') || '';
       } catch (e) {
         return '';
+      }
+    }
+
+    function syncCommittedStoreUrlParam(storeId) {
+      if (isUrlStoreMenuLocked()) {
+        return;
+      }
+      try {
+        const url = new URL(window.location.href);
+        const id = normalizeStoreId(storeId);
+        if (id) {
+          url.searchParams.set('store', id);
+        } else {
+          url.searchParams.delete('store');
+        }
+        const nextHref = url.pathname + url.search + url.hash;
+        window.history.replaceState(window.history.state, '', nextHref);
+      } catch (e) {
+        /* ignore */
       }
     }
 
