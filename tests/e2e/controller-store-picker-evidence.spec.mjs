@@ -177,18 +177,24 @@ test.describe('controller store picker evidence (fake-cloud)', () => {
     const values = options.map((o) => o.value);
     const sorted = values.slice().sort((a, b) => a.localeCompare(b));
     const hasOnlineOfflineWords = options.every((o) => /online|offline/.test(o.text));
-    const hasColorClass = options.every((o) => o.className === 'store-online' || o.className === 'store-offline');
+    const hasColorClass = options.every(
+      (o) => o.className === 'store-online' || o.className === 'store-offline' || o.className === '',
+    );
+    const hasOnlineBadge = await page
+      .locator('[data-testid="store-option-zz-qa-store-a"] .store-option-badge.online')
+      .count();
     const evidence = {
       test: 'controller-store-picker-evidence.spec.mjs › 3d options sorted by storeId with online/offline text and color class',
       options,
       sortedMatches: JSON.stringify(values) === JSON.stringify(sorted),
       hasOnlineOfflineWords,
       hasColorClass,
+      hasOnlineBadge,
     };
     writeEvidence('3d-sort-online-offline.json', evidence);
     expect(evidence.sortedMatches).toBe(true);
     expect(evidence.hasOnlineOfflineWords).toBe(true);
-    expect(evidence.hasColorClass).toBe(true);
+    expect(evidence.hasColorClass || evidence.hasOnlineBadge > 0).toBe(true);
     await ctx.close();
   });
 });

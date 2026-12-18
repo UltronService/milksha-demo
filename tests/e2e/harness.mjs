@@ -185,6 +185,17 @@ export function stopHarness() {
   stopOwnedCloud();
 }
 
+/** Fake-cloud / PR E2E default store (enabled in listStores, not legacy-blocked). */
+export const E2E_CLOUD_STORE_ID = 'zz-qa-store-a';
+
+export function cloudBoardUrl(base = `http://127.0.0.1:${PORT_SITE}`, storeId = E2E_CLOUD_STORE_ID) {
+  return `${base}/?mode=cloud&store=${storeId}`;
+}
+
+export function cloudControllerUrl(base = `http://127.0.0.1:${PORT_SITE}`, storeId = E2E_CLOUD_STORE_ID) {
+  return `${base}/controller/?mode=cloud&store=${storeId}`;
+}
+
 export function urlsLocalHomePoc() {
   const base = `http://127.0.0.1:${PORT_SITE}`;
   return {
@@ -199,11 +210,12 @@ export function urlsForMode(mode) {
   const gw = `127.0.0.1:${PORT_SITE}`;
   const emu = mode === 'firestore' ? '&emulatorPrefix=__emulator' : '';
   const emuKey = mode === 'firestore' ? '&key=fake-api-key-for-emulator&project=milksha-qms-dev' : '';
+  const storeId = mode === 'cloud' ? E2E_CLOUD_STORE_ID : 's120030';
   const recv =
-    `${base}/receiver-demo/?mode=${mode}&store=s120030&device=stb-01` +
+    `${base}/receiver-demo/?mode=${mode}&store=${storeId}&device=stb-01` +
     (mode === 'firestore' ? `&gateway=${gw}${emu}${emuKey}` : '');
   const ctrl =
-    `${base}/controller/?mode=${mode}&store=s120030` +
+    `${base}/controller/?mode=${mode}&store=${storeId}` +
     (mode === 'firestore' ? `&gateway=${gw}${emu}${emuKey}` : '');
   return { recv, ctrl, base };
 }

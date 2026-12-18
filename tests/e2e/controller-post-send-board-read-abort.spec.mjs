@@ -3,7 +3,7 @@ import { taipeiBusinessDate } from '../../tools/fake-cloud/taipei-business-date.
 import { PORT_CLOUD, PORT_SITE, clickControllerDevButton, clickControllerDevButtonByTestId, installBundledCloudRouteShim, isolatedCloudContext, resetCloudState, waitForReceiverOnline } from './harness.mjs';
 
 const BASE = `http://127.0.0.1:${PORT_SITE}`;
-const STORE = 's120030';
+const STORE = 'zz-qa-store-a';
 
 test.describe('controller post-send today_board read abort (fake-cloud)', () => {
   test('superseded board GET after push_numbers does not show red or drop ticket', async ({ browser }) => {

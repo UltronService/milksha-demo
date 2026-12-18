@@ -88,8 +88,9 @@
       rows.forEach(function (store) {
         const opt = document.createElement('option');
         opt.value = store.storeId;
-        const meta = SL ? SL.formatStoreOptionMeta(store) : { text: store.storeId };
+        const meta = SL ? SL.formatStoreOptionMeta(store) : { text: store.storeId, onlineClass: 'store-offline' };
         opt.textContent = meta.text;
+        opt.className = meta.onlineClass || 'store-offline';
         els.hiddenSelect.appendChild(opt);
       });
       els.hiddenSelect.value = id;
@@ -479,17 +480,41 @@
       wireEvents: wireEvents,
       setCloudStores: function (stores, selectedId) {
         const SL = StoreList();
+        const U = Universal();
         cloudRows = SL && SL.filterStoresForUniversalPicker ? SL.filterStoresForUniversalPicker(stores || []) : stores || [];
         enabledIds = new Set(cloudRows.map(function (s) { return s.storeId; }));
         const keep = normalizeStoreId(selectedId || committedStoreId);
-        if (keep && Universal().canOperateStore(keep)) {
-          committedStoreId = keep;
+        let nextId = keep;
+        if (!nextId || !U.canOperateStore(nextId)) {
+          nextId = '';
+        }
+        if (nextId && !enabledIds.has(nextId) && !U.isValidManualStoreId(nextId)) {
+          nextId = '';
+        }
+        if (!nextId) {
+          nextId = U.resolveInitialUniversalStoreId({
+            urlStore: readUrlStore(),
+            savedStore: readSavedStore(),
+            enabledStores: cloudRows,
+          });
+        }
+        const prevId = committedStoreId;
+        if (nextId && U.canOperateStore(nextId)) {
+          committedStoreId = nextId;
         }
         renderHero(committedStoreId);
         renderTriggerLabel(committedStoreId);
         syncHiddenSelect(committedStoreId);
         buildOptionList();
         updateBoardPreview(committedStoreId);
+        if (
+          committedStoreId &&
+          committedStoreId !== prevId &&
+          hooks &&
+          typeof hooks.onStoreCommitted === 'function'
+        ) {
+          hooks.onStoreCommitted(committedStoreId);
+        }
       },
       bootstrap: function () {
         const U = Universal();
@@ -498,6 +523,9 @@
           savedStore: readSavedStore(),
           enabledStores: cloudRows,
         });
+        if (!initial) {
+          return;
+        }
         applyStore(initial, { skipPersist: Boolean(readUrlStore()) });
       },
       applyStoreDirect: function (storeId, opts) {

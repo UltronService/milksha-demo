@@ -133,7 +133,7 @@ test('save cloud mode screenshots', async ({ browser }) => {
   });
   const controller = await ctx.newPage();
   await installBundledCloudRouteShim(controller);
-  await controller.goto(`${base}/controller/?mode=cloud`);
+  await controller.goto(`${base}/controller/?mode=cloud&store=zz-qa-store-a`);
   await controller.waitForSelector('#online-state[data-connected="1"]', { timeout: 25000 });
   await expandControllerZone(controller, 'sec-connect');
   await controller.evaluate(() => {

@@ -94,7 +94,7 @@
       return s && s.storeId && !isUniversalBlockedStoreId(s.storeId);
     });
     if (!rows.length) {
-      return 's020500';
+      return '';
     }
     rows.sort(function (a, b) {
       return String(a.storeId).localeCompare(String(b.storeId));
