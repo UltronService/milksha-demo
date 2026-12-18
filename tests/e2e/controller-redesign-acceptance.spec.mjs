@@ -13,7 +13,7 @@ test('redesign: store selector above send; disconnected pill and disabled send',
   const page = await ctx.newPage();
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(DISCONNECTED_CTRL);
-  await page.waitForSelector('[data-testid="fld-store"]', { timeout: 15000 });
+  await page.waitForSelector('[data-testid="sec-store-top"]', { timeout: 15000 });
   const storeBox = await page.locator('[data-testid="sec-store-top"]').boundingBox();
   const sendBox = await page.locator('#sec-quick-send').boundingBox();
   expect(storeBox).not.toBeNull();

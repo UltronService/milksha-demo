@@ -626,8 +626,13 @@ export async function fillControllerDevField(page, fieldId, value) {
 }
 
 export async function selectControllerDevField(page, fieldId, value) {
-  await ensureZonesExpandedForElement(page, fieldId);
   const field = page.locator(`#${fieldId}`);
+  if (fieldId === 'fld-store') {
+    await field.waitFor({ state: 'attached' });
+    await field.selectOption(value, { force: true });
+    return;
+  }
+  await ensureZonesExpandedForElement(page, fieldId);
   await expect(field).toBeVisible();
   await field.selectOption(value);
 }

@@ -7,7 +7,7 @@ test('universal controller blocks legacy c030020 and uses enabled QA store link'
   const ctx = await freshContext(browser);
   const page = await ctx.newPage();
   await page.goto(`${BASE}/controller/?store=c030020&mode=cloud&noCloudWarm=1`);
-  await page.waitForSelector('[data-testid="fld-store"]', { timeout: 15000 });
+  await page.waitForSelector('[data-testid="current-store-id"]', { timeout: 15000 });
   const values = await page.locator('#fld-store option').evaluateAll((opts) =>
     opts.map((o) => o.value),
   );
