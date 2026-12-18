@@ -31,6 +31,30 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await resetCloudState({ seedDevice: true });
   });
 
+  test('scope 2: Pages-equivalent cold start — auth bootstrap store then list/connect', async ({
+    browser,
+  }) => {
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, 'zz-qa-store-b');
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(`${BASE}/controller/?mode=cloud`);
+    const bootstrapId = await page.evaluate(() => {
+      const U = window.QMS.Controller.UniversalStorePicker;
+      const SL = window.QMS.Controller.StoreList;
+      return U.resolveCloudAuthBootstrapStoreId({
+        outboundStoreId: '',
+        savedStore: '',
+        isValidStoreIdFormat: function (id) {
+          return SL.isValidStoreIdFormat(id);
+        },
+      });
+    });
+    expect(bootstrapId).toBe('zz-qa-store-a');
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await ctx.close();
+  });
+
   test('scope 2: cold start uses auth bootstrap store for devLogin (not UI store)', async ({
     browser,
   }) => {
@@ -184,9 +208,33 @@ test.describe('universal controller safety (fake-cloud)', () => {
       );
       await page.locator('[data-testid="store-combobox-trigger"]').click({ force: true });
       await expect(page.locator('[data-testid="store-combobox-list"]')).toBeHidden();
+      await expect(page.locator('#btn-connect')).toBeDisabled();
+      await page.evaluate(() => {
+        window.__controller.getUniversalStoreHost().openStoreMenu();
+      });
+      await expect(page.locator('[data-testid="store-combobox-list"]')).toBeHidden();
       await ctx.close();
     });
   }
+
+  test('scope 4: manual custom input blank shows format error not blocked message', async ({
+    browser,
+  }) => {
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, E2E_CLOUD_STORE_ID);
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=${E2E_CLOUD_STORE_ID}`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    await page.locator('[data-testid="store-combobox-trigger"]').click();
+    await page.locator('[data-testid="store-option-custom"]').click();
+    await page.locator('[data-testid="btn-custom-submit"]').click();
+    const err = page.locator('[data-testid="store-custom-error"]');
+    await expect(err).toBeVisible();
+    await expect(err).toContainText('格式');
+    await expect(err).not.toContainText('通用控制端');
+    await ctx.close();
+  });
 
   test('scope 3+5: switch store updates preview, reload remembers, devCommand storeId follows', async ({
     browser,

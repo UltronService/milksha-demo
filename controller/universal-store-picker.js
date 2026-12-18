@@ -9,6 +9,8 @@
 
   const LAST_STORE_STORAGE_KEY = 'milksha:controller:universal-last-store';
   const MSG_STORE_UNIVERSAL_BLOCKED = '此店編無法使用通用控制端';
+  /** Auth-only bootstrap for listStores (milksha-cloud devLogin whitelist); not a universal-blocked id. */
+  const CLOUD_AUTH_BOOTSTRAP_STORE_ID = 'zz-qa-store-a';
 
   /** @type {ReadonlySet<string>} */
   const UNIVERSAL_BLOCKED_STORE_IDS = new Set(['s120030', 'a17', 'c030020']);
@@ -111,6 +113,30 @@
     return Boolean(url && !canOperateStore(url));
   }
 
+  /**
+   * @param {{ outboundStoreId?: string, savedStore?: string, isValidStoreIdFormat?: (id: string) => boolean }} opts
+   * @returns {string}
+   */
+  function resolveCloudAuthBootstrapStoreId(opts) {
+    const isValidFormat =
+      opts && typeof opts.isValidStoreIdFormat === 'function' ? opts.isValidStoreIdFormat : () => false;
+    const outbound = normalizeStoreId(opts && opts.outboundStoreId);
+    if (outbound && isValidFormat(outbound)) {
+      return outbound;
+    }
+    const saved = normalizeStoreId(opts && opts.savedStore);
+    if (saved && isValidFormat(saved) && canOperateStore(saved)) {
+      return storeIdForOutboundRequest(saved);
+    }
+    if (
+      canOperateStore(CLOUD_AUTH_BOOTSTRAP_STORE_ID) &&
+      isValidFormat(CLOUD_AUTH_BOOTSTRAP_STORE_ID)
+    ) {
+      return CLOUD_AUTH_BOOTSTRAP_STORE_ID;
+    }
+    return '';
+  }
+
   function resolveInitialUniversalStoreId(opts) {
     const url = normalizeStoreId(opts && opts.urlStore);
     if (url) {
@@ -185,5 +211,7 @@
     persistUniversalLastStore: persistUniversalLastStore,
     readUniversalLastStore: readUniversalLastStore,
     defaultStoreFromList: defaultStoreFromList,
+    CLOUD_AUTH_BOOTSTRAP_STORE_ID: CLOUD_AUTH_BOOTSTRAP_STORE_ID,
+    resolveCloudAuthBootstrapStoreId: resolveCloudAuthBootstrapStoreId,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : global);

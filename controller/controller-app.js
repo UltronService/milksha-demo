@@ -1048,36 +1048,26 @@
     return sid;
   }
 
-  /** Auth-only bootstrap (listStores); rebinds to UI store after picker resolves. milksha-cloud devLogin whitelist. */
-  const CLOUD_AUTH_BOOTSTRAP_STORE_ID = 'zz-qa-store-a';
-
   function cloudAuthBootstrapStoreId() {
-    const outbound = outboundStoreId();
-    if (outbound && StoreList && StoreList.isValidStoreIdFormat(outbound)) {
-      return outbound;
-    }
     const Universal = window.QMS.Controller.UniversalStorePicker;
+    if (!Universal || !Universal.resolveCloudAuthBootstrapStoreId || !StoreList) {
+      return outboundStoreId();
+    }
     let saved = '';
     try {
-      saved =
-        Universal && Universal.readUniversalLastStore
-          ? Universal.readUniversalLastStore(window.localStorage)
-          : '';
+      saved = Universal.readUniversalLastStore
+        ? Universal.readUniversalLastStore(window.localStorage)
+        : '';
     } catch (e) {
       saved = '';
     }
-    if (saved && StoreList && StoreList.isValidStoreIdFormat(saved) && Universal.canOperateStore(saved)) {
-      return Universal.storeIdForOutboundRequest(saved);
-    }
-    if (
-      Universal &&
-      Universal.canOperateStore(CLOUD_AUTH_BOOTSTRAP_STORE_ID) &&
-      StoreList &&
-      StoreList.isValidStoreIdFormat(CLOUD_AUTH_BOOTSTRAP_STORE_ID)
-    ) {
-      return CLOUD_AUTH_BOOTSTRAP_STORE_ID;
-    }
-    return '';
+    return Universal.resolveCloudAuthBootstrapStoreId({
+      outboundStoreId: outboundStoreId(),
+      savedStore: saved,
+      isValidStoreIdFormat: function (id) {
+        return StoreList.isValidStoreIdFormat(id);
+      },
+    });
   }
 
   function transportStoreIdForCloudAuth() {

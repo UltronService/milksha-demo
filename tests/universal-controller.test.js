@@ -183,6 +183,24 @@ test('5b: scale keeps 1080x1920 aspect within panel', function () {
   assert.ok(scale < 1);
 });
 
+test('cloud auth bootstrap store id is hostname-independent when UI store empty', function () {
+  const U = loadUniversalPicker();
+  const SL = loadStoreList();
+  const isValid = (id) => SL.isValidStoreIdFormat(id);
+  const base = { outboundStoreId: '', savedStore: '', isValidStoreIdFormat: isValid };
+  for (const _hostname of ['127.0.0.1', 'ultronservice.github.io', 'localhost']) {
+    assert.equal(U.resolveCloudAuthBootstrapStoreId(base), U.CLOUD_AUTH_BOOTSTRAP_STORE_ID);
+  }
+  assert.equal(
+    U.resolveCloudAuthBootstrapStoreId({
+      outboundStoreId: 's030540',
+      savedStore: '',
+      isValidStoreIdFormat: isValid,
+    }),
+    's030540',
+  );
+});
+
 test('manual store validation: blocked before format; uppercase fails format', function () {
   const U = loadUniversalPicker();
   assert.equal(U.canOperateStore('a17'), false);
