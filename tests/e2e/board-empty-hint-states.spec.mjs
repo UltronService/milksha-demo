@@ -28,7 +28,7 @@ test.describe('guest board empty hint states', () => {
     await receiver.goto(recv);
     await controller.goto(ctrl);
     await connectController(controller, 'local');
-    await expect(controller.locator('#online-state')).toContainText('在線', { timeout: 20000 });
+    await expect(controller.locator('#online-state[data-connected="1"]')).toBeVisible({ timeout: 20000 });
     await receiver.setViewportSize(VIEW);
     return { ctx, receiver, controller };
   }
