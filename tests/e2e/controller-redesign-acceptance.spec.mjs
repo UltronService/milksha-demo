@@ -63,6 +63,7 @@ test('redesign: successful send shows success bar without top error alert', asyn
   await board.goto(`${base}/?mode=local`);
   await page.goto(LOCAL_CTRL);
   await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 25000 });
+  await expect(page.locator('#online-state')).toContainText('看板 在線', { timeout: 30000 });
   await page.locator('[data-testid="btn-send-numbers"]').click();
   await expect(page.locator('[data-testid="quick-send-success"]')).toBeVisible({ timeout: 10000 });
   await expect(page.locator('[data-testid="quick-send-error"]')).toBeHidden();
