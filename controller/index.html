@@ -71,7 +71,7 @@
       role="alert"
       data-testid="board-preview-live-warning"
     >
-      目前為<strong>正式看板預覽</strong>：內嵌網址會以雲端模式連線，可能取代該門市現場機上盒的看板連線。若只想看版面，請在網址加上
+      目前為<strong>正式看板預覽</strong>（負責人 2026-12-17 已確認可內嵌真看板）：以雲端模式連線，<strong>可能取代該門市現場機上盒的看板連線</strong>。未選門市或被排除店編時不會載入。若只想看版面請加
       <code>?preview=demo</code>。
     </p>
     <div class="controller-page-layout" data-testid="controller-page-layout">
@@ -107,7 +107,8 @@
           </button>
           <ul id="store-combobox-list" class="store-combobox-list" role="listbox" hidden data-testid="store-combobox-list"></ul>
         </div>
-        <select id="fld-store" data-testid="fld-store" hidden aria-hidden="true" tabindex="-1"></select>
+        <label class="legacy-store-select-label" id="legacy-store-select-label" hidden for="fld-store">門市</label>
+        <select id="fld-store" class="legacy-store-select" data-testid="fld-store" aria-hidden="true" tabindex="-1"></select>
         <p class="field-hint store-top-hint">切換門市前會先確認，避免送錯門市；綠色「在線」代表看板目前有心跳。</p>
         <p id="remember-line" class="remember-hint" data-testid="remember-line">
           會記住本次選擇的門市（存在本機瀏覽器）。
@@ -378,7 +379,19 @@
         <h2 class="board-preview-title">門市叫號機畫面預覽</h2>
         <p class="board-preview-label">正式版看板網址</p>
         <p id="board-official-url" class="board-official-url" data-testid="board-official-url"></p>
+        <p
+          id="board-preview-live-warning-inline"
+          class="board-preview-live-warning board-preview-live-warning-inline"
+          hidden
+          role="alert"
+          data-testid="board-preview-live-warning-inline"
+        >
+          <strong>正式看板預覽：</strong>內嵌網址以雲端模式連線，可能佔用該門市機上盒看板連線（負責人 2026-12-17 已確認接受此預設行為）。未選有效門市時右側維持空白。
+        </p>
         <p id="board-preview-embed-hint" class="board-preview-embed-hint" data-testid="board-preview-embed-hint"></p>
+        <p id="board-preview-empty" class="board-preview-empty" data-testid="board-preview-empty" hidden>
+          請先選擇有效門市；右側不會載入正式雲端看板（避免空店編或排除店編連到真實門市）。
+        </p>
         <div id="board-preview-scaler" class="board-preview-scaler" data-testid="board-preview-scaler">
           <div id="board-preview-stage" class="board-preview-stage">
             <iframe

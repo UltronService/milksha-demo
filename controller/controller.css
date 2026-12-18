@@ -826,6 +826,39 @@ ul {
   border-top: 3px solid var(--color-primary);
 }
 
+.legacy-store-select-label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.legacy-store-select {
+  width: 100%;
+  max-width: 100%;
+  margin-bottom: var(--space-sm);
+}
+
+.controller-layout-universal .legacy-store-select,
+.controller-layout-universal .legacy-store-select-label {
+  display: none !important;
+}
+
+.board-preview-empty {
+  margin: 0 0 var(--space-sm);
+  padding: var(--space-md);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+}
+
+.board-preview-live-warning-inline {
+  margin: 0 0 var(--space-sm);
+}
+
 .current-store-hero {
   text-align: center;
   padding: var(--space-md) var(--space-sm) var(--space-sm);

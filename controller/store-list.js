@@ -154,7 +154,8 @@
       if (!s || !s.storeId) {
         return false;
       }
-      if (UNIVERSAL_BLOCKED_STORE_IDS.has(s.storeId)) {
+      const id = String(s.storeId).trim().toLowerCase();
+      if (UNIVERSAL_BLOCKED_STORE_IDS.has(id)) {
         return false;
       }
       return true;

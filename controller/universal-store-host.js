@@ -49,6 +49,8 @@
       boardScaler: document.getElementById('board-preview-scaler'),
       boardStage: document.getElementById('board-preview-stage'),
       boardLiveWarning: document.getElementById('board-preview-live-warning'),
+      boardLiveWarningInline: document.getElementById('board-preview-live-warning-inline'),
+      boardPreviewEmpty: document.getElementById('board-preview-empty'),
     };
 
     function isPreviewDemoMode() {
@@ -145,38 +147,82 @@
       });
     }
 
+    function urlStoreParamBlocksUniversal() {
+      const U = Universal();
+      return U && U.isBlockedUrlStoreParam ? U.isBlockedUrlStoreParam(readUrlStore()) : false;
+    }
+
+    function clearBoardPreviewIframe() {
+      if (!(els.boardIframe instanceof HTMLIFrameElement)) {
+        return;
+      }
+      els.boardIframe.removeAttribute('data-preview-src');
+      els.boardIframe.src = 'about:blank';
+      if (els.boardPreviewEmpty) {
+        els.boardPreviewEmpty.hidden = false;
+      }
+    }
+
     function updateBoardPreview(storeId) {
       const BP = BoardPreview();
-      if (!BP) {
+      const U = Universal();
+      if (!BP || !U) {
         return;
       }
       const id = normalizeStoreId(storeId);
       const demo = isPreviewDemoMode();
-      const official = BP.buildCloudBoardPreviewUrl(id);
+      const canEmbed = BP.canEmbedBoardPreview(id, function (sid) {
+        return U.canOperateStore(sid);
+      });
+      const official = canEmbed ? BP.buildCloudBoardPreviewUrl(id) : '';
       if (els.boardOfficialUrl) {
-        els.boardOfficialUrl.textContent = official;
+        els.boardOfficialUrl.textContent = official || '—';
       }
+      const showLiveWarn = canEmbed && !demo;
       if (els.boardLiveWarning) {
-        els.boardLiveWarning.hidden = demo;
+        els.boardLiveWarning.hidden = !showLiveWarn;
+      }
+      if (els.boardLiveWarningInline) {
+        els.boardLiveWarningInline.hidden = !showLiveWarn;
       }
       if (els.boardEmbedHint) {
-        if (demo) {
+        if (!canEmbed) {
           els.boardEmbedHint.textContent =
-            '目前為示範預覽（網址帶 ?preview=demo）：內嵌同 repo 的 ?demo=1&mode=local 看板，不連雲端、不佔用門市機上盒。';
+            '尚未選擇有效門市：右側不會載入正式雲端看板（避免空店編退回預設門市或佔用連線）。';
+          els.boardEmbedHint.setAttribute('data-mode', 'idle');
+        } else if (demo) {
+          els.boardEmbedHint.textContent =
+            '目前為示範預覽（網址帶 ?preview=demo 或本機開發）：內嵌 demo 看板，不佔用門市機上盒。';
           els.boardEmbedHint.setAttribute('data-mode', 'demo');
         } else {
           els.boardEmbedHint.textContent =
-            '內嵌上方正式網址（mode=cloud）；開啟本頁即可能讓該店看板身分由此瀏覽器佔用。';
+            '內嵌正式看板（mode=cloud，負責人 2026-12-17 已確認）：載入後可能讓該店看板連線由此瀏覽器佔用。';
           els.boardEmbedHint.setAttribute('data-mode', 'live');
         }
       }
       if (!(els.boardIframe instanceof HTMLIFrameElement)) {
         return;
       }
+      if (!canEmbed) {
+        clearBoardPreviewIframe();
+        scheduleBoardPreviewLayout();
+        return;
+      }
+      if (els.boardPreviewEmpty) {
+        els.boardPreviewEmpty.hidden = true;
+      }
       const nextSrc = BP.pickBoardPreviewSrc(id, {
         previewDemo: demo,
         controllerHref: window.location.href,
+        canOperateStore: function (sid) {
+          return U.canOperateStore(sid);
+        },
       });
+      if (!nextSrc) {
+        clearBoardPreviewIframe();
+        scheduleBoardPreviewLayout();
+        return;
+      }
       if (els.boardIframe.getAttribute('data-preview-src') !== nextSrc) {
         els.boardIframe.setAttribute('data-preview-src', nextSrc);
         els.boardIframe.src = nextSrc;
@@ -262,9 +308,17 @@
             return;
           }
           const candidate = normalizeStoreId(input.value);
-          if (!U.isValidManualStoreId(candidate) || !U.canOperateStore(candidate)) {
+          if (!U.isValidManualStoreId(candidate)) {
             input.setAttribute('aria-invalid', 'true');
             if (err) {
+              err.hidden = false;
+            }
+            return;
+          }
+          if (!U.canOperateStore(candidate)) {
+            input.setAttribute('aria-invalid', 'true');
+            if (err) {
+              err.textContent = U.MSG_STORE_UNIVERSAL_BLOCKED;
               err.hidden = false;
             }
             return;
@@ -389,13 +443,13 @@
       renderTriggerLabel(id);
       syncHiddenSelect(id);
       if (!opts || !opts.skipPersist) {
-        try {
-          localStorage.setItem(U.LAST_STORE_STORAGE_KEY, id);
-        } catch (e) {
-          /* ignore */
+        if (U.persistUniversalLastStore) {
+          U.persistUniversalLastStore(window.localStorage, id);
         }
       }
-      buildOptionList();
+      if (menuMode !== 'custom') {
+        buildOptionList();
+      }
       if (els.switchModal) {
         els.switchModal.hidden = true;
       }
@@ -490,6 +544,17 @@
         const U = Universal();
         cloudRows = SL && SL.filterStoresForUniversalPicker ? SL.filterStoresForUniversalPicker(stores || []) : stores || [];
         enabledIds = new Set(cloudRows.map(function (s) { return s.storeId; }));
+        if (urlStoreParamBlocksUniversal()) {
+          committedStoreId = '';
+          renderHero('');
+          renderTriggerLabel('');
+          syncHiddenSelect('');
+          if (menuMode !== 'custom') {
+            buildOptionList();
+          }
+          clearBoardPreviewIframe();
+          return;
+        }
         const keep = normalizeStoreId(selectedId || committedStoreId);
         let nextId = keep;
         if (!nextId || !U.canOperateStore(nextId)) {
@@ -512,19 +577,23 @@
         renderHero(committedStoreId);
         renderTriggerLabel(committedStoreId);
         syncHiddenSelect(committedStoreId);
-        buildOptionList();
+        if (menuMode !== 'custom') {
+          buildOptionList();
+        }
         updateBoardPreview(committedStoreId);
-        if (
-          committedStoreId &&
-          committedStoreId !== prevId &&
-          prevId &&
-          hooks &&
-          typeof hooks.onStoreCommitted === 'function'
-        ) {
-          hooks.onStoreCommitted(committedStoreId);
+        if (committedStoreId && committedStoreId !== prevId && hooks) {
+          if (prevId && typeof hooks.onStoreCommitted === 'function') {
+            hooks.onStoreCommitted(committedStoreId);
+          } else if (!prevId && typeof hooks.onInitialStoreResolved === 'function') {
+            hooks.onInitialStoreResolved(committedStoreId);
+          }
         }
       },
       bootstrap: function () {
+        if (urlStoreParamBlocksUniversal()) {
+          clearBoardPreviewIframe();
+          return;
+        }
         const U = Universal();
         const initial = U.resolveInitialUniversalStoreId({
           urlStore: readUrlStore(),
@@ -532,9 +601,13 @@
           enabledStores: cloudRows,
         });
         if (!initial) {
+          clearBoardPreviewIframe();
           return;
         }
-        applyStore(initial, { skipPersist: Boolean(readUrlStore()) });
+        applyStore(initial, {
+          skipPersist: Boolean(readUrlStore()),
+          skipNotify: true,
+        });
       },
       applyStoreDirect: function (storeId, opts) {
         applyStore(storeId, opts);

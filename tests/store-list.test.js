@@ -26,6 +26,12 @@ test('sortStoresByStoreId ascending', function () {
   assert.deepEqual(sorted.map((s) => s.storeId), ['c030020', 's120030', 'zz-qa-store-b']);
 });
 
+test('filterStoresForUniversalPicker normalizes blocked store casing', function () {
+  const S = loadStoreList();
+  const rows = [{ storeId: 'C030020' }, { storeId: 's030540' }];
+  assert.deepEqual(S.filterStoresForUniversalPicker(rows).map((s) => s.storeId), ['s030540']);
+});
+
 test('filterStoresForUniversalPicker drops legacy blocked stores and keeps test stores', function () {
   const S = loadStoreList();
   const rows = [

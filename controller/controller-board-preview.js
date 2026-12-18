@@ -51,7 +51,32 @@
    * @param {{ previewDemo?: boolean, controllerHref?: string }} opts
    * @returns {string}
    */
+  /**
+   * @param {string} storeId
+   * @param {(id: string) => boolean} [canOperateStore]
+   * @returns {boolean}
+   */
+  function canEmbedBoardPreview(storeId, canOperateStore) {
+    const id = String(storeId || '').trim();
+    if (!id) {
+      return false;
+    }
+    if (typeof canOperateStore === 'function' && !canOperateStore(id)) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * @param {string} storeId
+   * @param {{ previewDemo?: boolean, controllerHref?: string, canOperateStore?: (id: string) => boolean }} opts
+   * @returns {string}
+   */
   function pickBoardPreviewSrc(storeId, opts) {
+    const canOperate = opts && opts.canOperateStore;
+    if (!canEmbedBoardPreview(storeId, canOperate)) {
+      return '';
+    }
     if (opts && opts.previewDemo) {
       return buildDemoBoardPreviewHref(storeId, opts.controllerHref || '');
     }
@@ -85,6 +110,7 @@
     PROD_BOARD_URL_BASE: PROD_BOARD_URL_BASE,
     buildCloudBoardPreviewUrl: buildCloudBoardPreviewUrl,
     buildDemoBoardPreviewHref: buildDemoBoardPreviewHref,
+    canEmbedBoardPreview: canEmbedBoardPreview,
     pickBoardPreviewSrc: pickBoardPreviewSrc,
     computeBoardPreviewScale: computeBoardPreviewScale,
   };

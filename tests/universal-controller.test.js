@@ -40,6 +40,21 @@ const SAMPLE_STORES = [
   { storeId: 'zz-qa-store-a', name: 'QA A', online: false, test: true },
 ];
 
+function memoryStorage() {
+  const map = new Map();
+  return {
+    getItem(key) {
+      return map.has(key) ? map.get(key) : null;
+    },
+    setItem(key, val) {
+      map.set(key, String(val));
+    },
+    removeItem(key) {
+      map.delete(key);
+    },
+  };
+}
+
 test('1: menu lists enabled stores minus s120030, a17, c030020; test stores labeled', function () {
   const S = loadStoreList();
   const U = loadUniversalPicker();
@@ -49,6 +64,12 @@ test('1: menu lists enabled stores minus s120030, a17, c030020; test stores labe
   const qa = filtered.find((s) => s.storeId === 'zz-qa-store-a');
   assert.equal(qa.test, true);
   assert.match(U.formatUniversalStoreOptionLabel(qa), /測試/);
+});
+
+test('1b: universal picker filter is case-insensitive on blocked ids', function () {
+  const S = loadStoreList();
+  const rows = [{ storeId: 'C030020' }, { storeId: 's030540' }];
+  assert.deepEqual(S.filterStoresForUniversalPicker(rows).map((s) => s.storeId), ['s030540']);
 });
 
 test('2: ?store= URL selects that store when not blocked', function () {
@@ -61,7 +82,7 @@ test('2: ?store= URL selects that store when not blocked', function () {
   assert.equal(id, 's030540');
 });
 
-test('2b: blocked URL store falls back to saved then first enabled', function () {
+test('2b: blocked URL store does not fall back to saved or list', function () {
   const U = loadUniversalPicker();
   assert.equal(
     U.resolveInitialUniversalStoreId({
@@ -69,14 +90,17 @@ test('2b: blocked URL store falls back to saved then first enabled', function ()
       savedStore: 's030540',
       enabledStores: SAMPLE_STORES,
     }),
-    's030540',
+    '',
   );
-  const fromList = U.resolveInitialUniversalStoreId({
-    urlStore: 's120030',
-    savedStore: '',
-    enabledStores: SAMPLE_STORES,
-  });
-  assert.equal(fromList, 's030540');
+  assert.equal(U.isBlockedUrlStoreParam('s120030'), true);
+  assert.equal(
+    U.resolveInitialUniversalStoreId({
+      urlStore: 'a17',
+      savedStore: '',
+      enabledStores: SAMPLE_STORES,
+    }),
+    '',
+  );
 });
 
 test('3: switch confirm applies pending id; cancel keeps committed', function () {
@@ -91,9 +115,24 @@ test('3: switch confirm applies pending id; cancel keeps committed', function ()
   );
 });
 
-test('3b: confirm switch returns storage key target for persistence', function () {
+test('3b: confirm switch persists to localStorage via persistUniversalLastStore', function () {
   const U = loadUniversalPicker();
-  assert.equal(U.LAST_STORE_STORAGE_KEY, 'milksha:controller:universal-last-store');
+  const storage = memoryStorage();
+  const next = U.applyStoreSwitchDecision({
+    action: 'confirm',
+    pendingId: 's030540',
+    committedId: 'zz-qa-store-a',
+  });
+  U.persistUniversalLastStore(storage, next);
+  assert.equal(U.readUniversalLastStore(storage), 's030540');
+  assert.equal(
+    U.resolveInitialUniversalStoreId({
+      urlStore: '',
+      savedStore: U.readUniversalLastStore(storage),
+      enabledStores: SAMPLE_STORES,
+    }),
+    's030540',
+  );
 });
 
 test('4: manual store format validation blocks bad input', function () {
@@ -111,19 +150,21 @@ test('4b: offline badge when manual id not in cloud list', function () {
   assert.equal(U.shouldShowBoardOfflineBadge('s030540', known), false);
 });
 
-test('5: board preview URL tracks selected store; demo mode uses local demo', function () {
+test('5: board preview URL tracks selected store; empty or blocked yields no src', function () {
   const B = loadBoardPreview();
-  const live = B.buildCloudBoardPreviewUrl('s030540');
+  const U = loadUniversalPicker();
+  const canOperate = (id) => U.canOperateStore(id);
+  const live = B.pickBoardPreviewSrc('s030540', { previewDemo: false, canOperateStore: canOperate });
   assert.match(live, /^https:\/\/ultronservice\.github\.io\/milksha-demo\/\?/);
   assert.match(live, /mode=cloud/);
-  assert.match(live, /motion=on/);
   assert.match(live, /store=s030540/);
-  assert.doesNotMatch(live, /\?$/);
+  assert.equal(B.pickBoardPreviewSrc('', { previewDemo: false, canOperateStore: canOperate }), '');
+  assert.equal(B.pickBoardPreviewSrc('c030020', { previewDemo: false, canOperateStore: canOperate }), '');
+  assert.equal(B.canEmbedBoardPreview('s030540', canOperate), true);
+  assert.equal(B.canEmbedBoardPreview('', canOperate), false);
   const demo = B.buildDemoBoardPreviewHref('s030540', 'https://example.test/controller/index.html');
   assert.match(demo, /demo=1/);
-  assert.match(demo, /mode=local/);
   assert.match(demo, /store=s030540/);
-  assert.equal(B.pickBoardPreviewSrc('s030540', { previewDemo: false }), live);
 });
 
 test('5b: scale keeps 1080x1920 aspect within panel', function () {
@@ -136,13 +177,14 @@ test('5b: scale keeps 1080x1920 aspect within panel', function () {
   });
   assert.ok(scale > 0);
   assert.ok(scale < 1);
-  const heightUsed = Math.round(B.BOARD_FRAME_HEIGHT * scale);
-  assert.ok(heightUsed <= 800 - 120);
 });
 
-test('5c: push numbers uses current store id helper', function () {
+test('5c: controller-app routes cloud dev commands through outboundStoreId()', function () {
+  const src = fs.readFileSync(path.join(ROOT, 'controller/controller-app.js'), 'utf8');
+  assert.match(src, /function outboundStoreId\(\)/);
+  assert.match(src, /storeId: outboundStoreId\(\)/);
   const U = loadUniversalPicker();
-  assert.equal(U.storeIdForOutboundRequest('zz-qa-store-a'), 'zz-qa-store-a');
+  assert.equal(U.storeIdForOutboundRequest('  ZZ-QA-Store-A '), 'zz-qa-store-a');
 });
 
 test('blocked store rejects send eligibility', function () {

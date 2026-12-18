@@ -106,9 +106,17 @@
    * @param {{ urlStore?: string, savedStore?: string, enabledStores?: Array<{ storeId: string }> }} opts
    * @returns {string}
    */
+  function isBlockedUrlStoreParam(urlStore) {
+    const url = normalizeStoreId(urlStore);
+    return Boolean(url && !canOperateStore(url));
+  }
+
   function resolveInitialUniversalStoreId(opts) {
     const url = normalizeStoreId(opts && opts.urlStore);
-    if (url && canOperateStore(url)) {
+    if (url) {
+      if (!canOperateStore(url)) {
+        return '';
+      }
       return url;
     }
     const saved = normalizeStoreId(opts && opts.savedStore);
@@ -116,6 +124,34 @@
       return saved;
     }
     return defaultStoreFromList((opts && opts.enabledStores) || []);
+  }
+
+  /**
+   * @param {Storage} storage
+   * @param {string} storeId
+   */
+  function persistUniversalLastStore(storage, storeId) {
+    const id = normalizeStoreId(storeId);
+    if (!id || !canOperateStore(id)) {
+      return;
+    }
+    try {
+      storage.setItem(LAST_STORE_STORAGE_KEY, id);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  /**
+   * @param {Storage} storage
+   * @returns {string}
+   */
+  function readUniversalLastStore(storage) {
+    try {
+      return normalizeStoreId(storage.getItem(LAST_STORE_STORAGE_KEY) || '');
+    } catch (e) {
+      return '';
+    }
   }
 
   /**
@@ -143,8 +179,11 @@
     formatUniversalStoreOptionLabel: formatUniversalStoreOptionLabel,
     shouldShowBoardOfflineBadge: shouldShowBoardOfflineBadge,
     storeIdForOutboundRequest: storeIdForOutboundRequest,
+    isBlockedUrlStoreParam: isBlockedUrlStoreParam,
     resolveInitialUniversalStoreId: resolveInitialUniversalStoreId,
     applyStoreSwitchDecision: applyStoreSwitchDecision,
+    persistUniversalLastStore: persistUniversalLastStore,
+    readUniversalLastStore: readUniversalLastStore,
     defaultStoreFromList: defaultStoreFromList,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : global);
