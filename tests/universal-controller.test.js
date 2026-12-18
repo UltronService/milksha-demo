@@ -17,9 +17,11 @@ function loadUniversalPicker() {
 }
 
 function loadBoardPreview() {
-  const sandbox = {};
+  const sandbox = { fetch: async function () { throw new Error('fetch not mocked'); } };
   sandbox.globalThis = sandbox;
   sandbox.window = sandbox;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'controller/universal-store-picker.js'), 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'controller/store-list.js'), 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'controller/controller-board-preview.js'), 'utf8'), sandbox);
   return sandbox.QMS.Controller.BoardPreview;
 }
@@ -162,6 +164,8 @@ test('5: board preview URL tracks selected store; empty or blocked yields no src
   assert.equal(B.pickBoardPreviewSrc('c030020', { previewDemo: false, canOperateStore: canOperate }), '');
   assert.equal(B.canEmbedBoardPreview('s030540', canOperate), true);
   assert.equal(B.canEmbedBoardPreview('', canOperate), false);
+  assert.equal(B.canEmbedBoardPreview('s02050', canOperate), false);
+  assert.equal(B.pickBoardPreviewSrc('s02050', { previewDemo: false, canOperateStore: canOperate }), '');
   const demo = B.buildDemoBoardPreviewHref('s030540', 'https://example.test/controller/index.html');
   assert.match(demo, /demo=1/);
   assert.match(demo, /store=s030540/);
@@ -184,6 +188,8 @@ test('manual store validation: blocked before format; uppercase fails format', f
   assert.equal(U.canOperateStore('a17'), false);
   assert.equal(U.isValidManualStoreId('S020500'), false);
   assert.equal(U.isValidManualStoreId('s020500'), true);
+  assert.equal(U.isValidManualStoreId(''), false);
+  assert.equal(U.isUniversalBlockedStoreId(''), false);
 });
 
 test('blocked store rejects send eligibility', function () {

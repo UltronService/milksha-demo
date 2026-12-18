@@ -31,6 +31,43 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await resetCloudState({ seedDevice: true });
   });
 
+  test('scope 2: cold start uses auth bootstrap store for devLogin (not UI store)', async ({
+    browser,
+  }) => {
+    const ctx = await isolatedCloudContext(browser);
+    await warmBoard(ctx, E2E_CLOUD_STORE_ID);
+    const page = await ctx.newPage();
+    const devLoginBodies = [];
+    await installBundledCloudRouteShim(page);
+    page.on('request', (req) => {
+      if (req.method() !== 'POST' || !req.url().includes('devLogin')) {
+        return;
+      }
+      try {
+        devLoginBodies.push(JSON.parse(req.postData() || '{}'));
+      } catch {
+        /* ignore */
+      }
+    });
+    await page.goto(`${BASE}/controller/?mode=cloud`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    expect(devLoginBodies.length).toBeGreaterThanOrEqual(1);
+    expect(devLoginBodies[0].storeId).toBe('zz-qa-store-a');
+    await ctx.close();
+  });
+
+  test('scope 1: invalid url store format — no preview embed, send blocked', async ({ browser }) => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await installBundledCloudRouteShim(page);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=s02050`);
+    await page.waitForTimeout(4000);
+    const src = (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
+    expect(src === '' || src === 'about:blank').toBe(true);
+    await expect(page.locator('[data-testid="btn-send-numbers"]')).toBeDisabled();
+    await ctx.close();
+  });
+
   test('scope 2+4: cold start without store — blank preview until list, then auto-connect', async ({
     browser,
   }) => {

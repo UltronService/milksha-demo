@@ -56,9 +56,24 @@
    * @param {(id: string) => boolean} [canOperateStore]
    * @returns {boolean}
    */
+  function isEmbedAllowedStoreIdFormat(storeId) {
+    const StoreList = QMS.Controller.StoreList;
+    if (StoreList && typeof StoreList.isValidStoreIdFormat === 'function') {
+      return StoreList.isValidStoreIdFormat(storeId);
+    }
+    const U = QMS.Controller.UniversalStorePicker;
+    if (U && typeof U.isValidManualStoreId === 'function') {
+      return U.isValidManualStoreId(storeId);
+    }
+    return false;
+  }
+
   function canEmbedBoardPreview(storeId, canOperateStore) {
     const id = String(storeId || '').trim();
     if (!id) {
+      return false;
+    }
+    if (!isEmbedAllowedStoreIdFormat(id)) {
       return false;
     }
     if (typeof canOperateStore === 'function' && !canOperateStore(id)) {

@@ -339,18 +339,18 @@
           }
           const rawInput = String(input.value || '').trim();
           const candidate = normalizeStoreId(rawInput);
-          if (!U.canOperateStore(candidate)) {
-            input.setAttribute('aria-invalid', 'true');
-            if (err) {
-              err.textContent = U.MSG_STORE_UNIVERSAL_BLOCKED;
-              err.hidden = false;
-            }
-            return;
-          }
           if (!U.isValidManualStoreId(rawInput)) {
             input.setAttribute('aria-invalid', 'true');
             if (err) {
               err.textContent = '格式須為 1 個小寫英文字母加 6 位數字（例：s020500）。';
+              err.hidden = false;
+            }
+            return;
+          }
+          if (U.isUniversalBlockedStoreId(rawInput)) {
+            input.setAttribute('aria-invalid', 'true');
+            if (err) {
+              err.textContent = U.MSG_STORE_UNIVERSAL_BLOCKED;
               err.hidden = false;
             }
             return;
@@ -669,6 +669,9 @@
         return committedStoreId;
       },
       openStoreMenu: function () {
+        if (isUrlStoreMenuLocked()) {
+          return;
+        }
         buildOptionList();
         setComboboxOpen(true);
       },

@@ -399,7 +399,9 @@
     }
     if (
       isUrlStoreParamBlocked() &&
-      (btn.hasAttribute('data-requires-connect') || POS_SEND_BUTTON_IDS.has(btn.id))
+      (btn.id === 'btn-connect' ||
+        btn.hasAttribute('data-requires-connect') ||
+        POS_SEND_BUTTON_IDS.has(btn.id))
     ) {
       const Universal = window.QMS.Controller.UniversalStorePicker;
       return Universal ? Universal.MSG_STORE_UNIVERSAL_BLOCKED : '此店編無法使用通用控制端';
@@ -1046,6 +1048,9 @@
     return sid;
   }
 
+  /** Auth-only bootstrap (listStores); rebinds to UI store after picker resolves. milksha-cloud devLogin whitelist. */
+  const CLOUD_AUTH_BOOTSTRAP_STORE_ID = 'zz-qa-store-a';
+
   function cloudAuthBootstrapStoreId() {
     const outbound = outboundStoreId();
     if (outbound && StoreList && StoreList.isValidStoreIdFormat(outbound)) {
@@ -1064,16 +1069,15 @@
     if (saved && StoreList && StoreList.isValidStoreIdFormat(saved) && Universal.canOperateStore(saved)) {
       return Universal.storeIdForOutboundRequest(saved);
     }
-    try {
-      const host = window.location && window.location.hostname;
-      const local = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
-      if (local && StoreList && StoreList.isValidStoreIdFormat('zz-qa-store-a')) {
-        return 'zz-qa-store-a';
-      }
-    } catch (e) {
-      /* ignore */
+    if (
+      Universal &&
+      Universal.canOperateStore(CLOUD_AUTH_BOOTSTRAP_STORE_ID) &&
+      StoreList &&
+      StoreList.isValidStoreIdFormat(CLOUD_AUTH_BOOTSTRAP_STORE_ID)
+    ) {
+      return CLOUD_AUTH_BOOTSTRAP_STORE_ID;
     }
-    return outbound;
+    return '';
   }
 
   function transportStoreIdForCloudAuth() {
