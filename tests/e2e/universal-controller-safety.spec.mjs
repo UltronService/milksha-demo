@@ -26,6 +26,26 @@ async function readMenuStoreOptionIds(page) {
   );
 }
 
+async function fetchFakeCloudListStoreIds() {
+  const fnBase = `http://127.0.0.1:${PORT_CLOUD}/fn/milksha-qms-dev/asia-east1`;
+  const lsRes = await fetch(`${fnBase}/listStores`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer fake-zz-qa-store-a-controller',
+    },
+    body: '{}',
+  });
+  const data = await lsRes.json();
+  return (data.stores || []).map((s) => String(s.storeId));
+}
+
+async function assertBlockedUrlStorageFrozen(page, targetUrl, seededLs) {
+  expect(page.url()).toBe(targetUrl);
+  const ls = await page.evaluate((key) => localStorage.getItem(key), LAST_STORE_KEY);
+  expect(ls).toBe(seededLs);
+}
+
 async function warmBoard(ctx, storeId) {
   const board = await ctx.newPage();
   await installBundledCloudRouteShim(board);
@@ -53,7 +73,12 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await installBundledCloudRouteShim(page);
     await page.goto(`${BASE}/controller/?mode=cloud&store=${E2E_CLOUD_STORE_ID}`);
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    const cloudStoreIds = await fetchFakeCloudListStoreIds();
+    for (const blocked of BLOCKED_STORE_IDS) {
+      expect(cloudStoreIds).toContain(blocked);
+    }
     await page.locator('[data-testid="store-combobox-trigger"]').click();
+    await expect(page.locator('[data-testid="store-combobox-list"]')).toBeVisible();
     const ids = await readMenuStoreOptionIds(page);
     expect(ids.length).toBeGreaterThan(0);
     for (const blocked of BLOCKED_STORE_IDS) {
@@ -242,15 +267,9 @@ test.describe('universal controller safety (fake-cloud)', () => {
       await installBundledCloudRouteShim(page);
       const targetUrl = `${BASE}/controller/?mode=cloud&store=${blocked}`;
       await page.goto(targetUrl);
-      await page.waitForTimeout(3000);
-      expect(page.url()).toBe(targetUrl);
-      const lsAfter = await page.evaluate(
-        (key) => localStorage.getItem(key),
-        LAST_STORE_KEY,
-      );
-      expect(lsAfter).toBe(seededLs);
       const banner = page.locator('[data-testid="store-not-allowed-banner"]');
       await expect(banner).toBeVisible({ timeout: 20000 });
+      await assertBlockedUrlStorageFrozen(page, targetUrl, seededLs);
       await expect(banner).toContainText('通用控制端');
       await expect(banner).not.toContainText('請先選擇門市');
       const src = (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
@@ -267,6 +286,7 @@ test.describe('universal controller safety (fake-cloud)', () => {
         window.__controller.getUniversalStoreHost().openStoreMenu();
       });
       await expect(page.locator('[data-testid="store-combobox-list"]')).toBeHidden();
+      await assertBlockedUrlStorageFrozen(page, targetUrl, seededLs);
       await ctx.close();
     });
   }
@@ -312,6 +332,15 @@ test.describe('universal controller safety (fake-cloud)', () => {
     );
     expect(savedAfterConfirm).toBe('zz-qa-store-b');
     await expect(page).toHaveURL(/store=zz-qa-store-b/);
+    await page.reload();
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    const committedAfterReload = await page.evaluate(() =>
+      window.__controller.getUniversalStoreHost().getCommittedStoreId(),
+    );
+    expect(committedAfterReload).toBe('zz-qa-store-b');
+    const previewAfterReload =
+      (await page.locator('[data-testid="board-preview-iframe"]').getAttribute('src')) || '';
+    expect(previewAfterReload).toContain('zz-qa-store-b');
     await page.goto(`${BASE}/controller/?mode=cloud`);
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
     await expect(page.locator('[data-testid="current-store-id"]')).toHaveText('zz-qa-store-b');
@@ -393,8 +422,12 @@ test.describe('universal controller safety (fake-cloud)', () => {
     await installBundledCloudRouteShim(page);
     await page.goto(`${BASE}/controller/?mode=cloud&store=${E2E_CLOUD_STORE_ID}`);
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 60000 });
+    const cloudStoreIds = await fetchFakeCloudListStoreIds();
+    expect(cloudStoreIds).not.toContain(OFF_LIST_STORE_ID);
     await page.locator('[data-testid="store-combobox-trigger"]').click();
+    await expect(page.locator('[data-testid="store-combobox-list"]')).toBeVisible();
     const menuIds = await readMenuStoreOptionIds(page);
+    expect(menuIds.length).toBeGreaterThan(0);
     expect(menuIds).not.toContain(OFF_LIST_STORE_ID);
     await page.locator('[data-testid="store-option-custom"]').click();
     await page.locator('[data-testid="fld-custom-store-id"]').fill(OFF_LIST_STORE_ID);

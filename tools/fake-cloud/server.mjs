@@ -82,7 +82,7 @@ function registerStore(storeId, opts) {
 }
 
 function seedRegisteredStores() {
-  ['s120030', 'c030020', 'zz-qa-store-a', 'zz-qa-store-b'].forEach(function (id) {
+  ['s120030', 'c030020', 'a17', 'zz-qa-store-a', 'zz-qa-store-b'].forEach(function (id) {
     registerStore(id, { name: id });
   });
 }
