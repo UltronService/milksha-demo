@@ -17,6 +17,7 @@
 
   const KNOWN_LITERAL_STORE_IDS = new Set(['s120030', 'c030020', 'a17']);
   const OPERATOR_PICKER_STORE_IDS = new Set(['c030020', 'a17']);
+  const UNIVERSAL_BLOCKED_STORE_IDS = new Set(['s120030', 'a17', 'c030020']);
   const STORE_ID_ZZ_QA_RE = /^zz-qa-[a-z0-9-]+$/;
   const STORE_ID_ZZ_DENY_RE = /^zz-deny-[a-z0-9-]+$/;
   const STORE_ID_LETTER_SIX_DIGITS_RE = /^[a-z][0-9]{6}$/;
@@ -143,6 +144,24 @@
    * @param {string} urlStoreId
    * @returns {Array<object>}
    */
+  /**
+   * Universal cloud controller menu: enabled rows only, never show blocked legacy stores; keep test stores.
+   * @param {Array<{ storeId: string, test?: boolean }>} stores
+   * @returns {Array<object>}
+   */
+  function filterStoresForUniversalPicker(stores) {
+    return (stores || []).filter(function (s) {
+      if (!s || !s.storeId) {
+        return false;
+      }
+      const id = String(s.storeId).trim().toLowerCase();
+      if (UNIVERSAL_BLOCKED_STORE_IDS.has(id)) {
+        return false;
+      }
+      return true;
+    });
+  }
+
   function filterStoresForOperatorPicker(stores, urlStoreId) {
     const pinned = String(urlStoreId || '').trim();
     return (stores || []).filter(function (s) {
@@ -259,6 +278,8 @@
     listStoresErrorLine: listStoresErrorLine,
     sortStoresByStoreId: sortStoresByStoreId,
     filterStoresForPicker: filterStoresForPicker,
+    filterStoresForUniversalPicker: filterStoresForUniversalPicker,
+    UNIVERSAL_BLOCKED_STORE_IDS: UNIVERSAL_BLOCKED_STORE_IDS,
     filterStoresForOperatorPicker: filterStoresForOperatorPicker,
     OPERATOR_PICKER_STORE_IDS: OPERATOR_PICKER_STORE_IDS,
     mergePinnedStore: mergePinnedStore,

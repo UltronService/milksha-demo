@@ -13,7 +13,7 @@ test('redesign: store selector above send; disconnected pill and disabled send',
   const page = await ctx.newPage();
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(DISCONNECTED_CTRL);
-  await page.waitForSelector('[data-testid="fld-store"]', { timeout: 15000 });
+  await page.waitForSelector('[data-testid="sec-store-top"]', { timeout: 15000 });
   const storeBox = await page.locator('[data-testid="sec-store-top"]').boundingBox();
   const sendBox = await page.locator('#sec-quick-send').boundingBox();
   expect(storeBox).not.toBeNull();
@@ -28,7 +28,7 @@ test('redesign: local store options limited to c030020 and a17', async ({ browse
   const ctx = await freshContext(browser);
   const page = await ctx.newPage();
   await page.goto(LOCAL_CTRL);
-  await page.waitForSelector('[data-testid="fld-store"]');
+  await page.waitForSelector('[data-testid="fld-store"]', { state: 'visible' });
   const values = await page.locator('#fld-store option').evaluateAll((opts) =>
     opts.map((o) => o.value).sort(),
   );
@@ -63,6 +63,7 @@ test('redesign: successful send shows success bar without top error alert', asyn
   await board.goto(`${base}/?mode=local`);
   await page.goto(LOCAL_CTRL);
   await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 25000 });
+  await expect(page.locator('#online-state')).toContainText('看板 在線', { timeout: 30000 });
   await page.locator('[data-testid="btn-send-numbers"]').click();
   await expect(page.locator('[data-testid="quick-send-success"]')).toBeVisible({ timeout: 10000 });
   await expect(page.locator('[data-testid="quick-send-error"]')).toBeHidden();

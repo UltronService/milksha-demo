@@ -43,7 +43,7 @@ test.describe('controller store picker evidence (fake-cloud)', () => {
       listStoresCalls += 1;
       await route.continue();
     });
-    await page.goto(`${BASE}/controller/?mode=cloud&store=c030020&testStoreListPollMs=2000`);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-a&testStoreListPollMs=2000`);
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 30000 });
     const afterBoot = listStoresCalls;
     await page.evaluate(() => {
@@ -73,39 +73,31 @@ test.describe('controller store picker evidence (fake-cloud)', () => {
     await ctx.close();
   });
 
-  test('3b zz-qa hidden by default but URL-pinned zz-qa-store-a is selectable', async ({ browser }) => {
+  test('3b universal menu shows zz-qa test stores and excludes legacy c030020', async ({ browser }) => {
     const ctx = await isolatedCloudContext(browser);
     const page = await ctx.newPage();
     await installBundledCloudRouteShim(page);
-    await page.goto(`${BASE}/controller/?mode=cloud&store=c030020`);
-    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 30000 });
-    await page.evaluate(() => window.__controller.refreshStoreListFromCloud());
-    await expandControllerZone(page, 'sec-connect');
-    const defaultList = await page.locator('#fld-store option').evaluateAll((opts) =>
-      opts.map((o) => o.value),
-    );
     await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-a`);
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 30000 });
     await page.evaluate(() => window.__controller.refreshStoreListFromCloud());
-    await expandControllerZone(page, 'sec-connect');
-    const pinnedValue = await page.locator('#fld-store').inputValue();
-    const pinnedList = await page.locator('#fld-store option').evaluateAll((opts) =>
+    const menuList = await page.locator('#fld-store option').evaluateAll((opts) =>
       opts.map((o) => o.value),
     );
+    await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-b`);
+    await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 30000 });
+    const pinnedValue = await page.locator('#fld-store').inputValue();
     const evidence = {
-      test: 'controller-store-picker-evidence.spec.mjs › 3b zz-qa hidden by default but URL-pinned zz-qa-store-a is selectable',
-      defaultStoreUrl: 'c030020',
-      defaultListIncludesZzQa: defaultList.some((id) => id.indexOf('zz-qa-') === 0),
-      defaultList,
-      pinnedStoreUrl: 'zz-qa-store-a',
+      test: 'controller-store-picker-evidence.spec.mjs › 3b universal menu shows zz-qa test stores and excludes legacy c030020',
+      menuListIncludesZzQa: menuList.some((id) => id.indexOf('zz-qa-') === 0),
+      menuListExcludesC030020: !menuList.includes('c030020'),
+      menuList,
+      pinnedStoreUrl: 'zz-qa-store-b',
       pinnedSelectedValue: pinnedValue,
-      pinnedListIncludesZzQaStoreA: pinnedList.includes('zz-qa-store-a'),
-      pinnedList,
     };
     writeEvidence('3b-zz-qa-url-pin.json', evidence);
-    expect(evidence.defaultListIncludesZzQa).toBe(false);
-    expect(evidence.pinnedSelectedValue).toBe('zz-qa-store-a');
-    expect(evidence.pinnedListIncludesZzQaStoreA).toBe(true);
+    expect(evidence.menuListIncludesZzQa).toBe(true);
+    expect(evidence.menuListExcludesC030020).toBe(true);
+    expect(evidence.pinnedSelectedValue).toBe('zz-qa-store-b');
     await ctx.close();
   });
 
@@ -130,7 +122,9 @@ test.describe('controller store picker evidence (fake-cloud)', () => {
     const listStoresAfterBoot = await readFakeCloudListStoresCount();
     await expandControllerZone(page, 'sec-connect');
     await page.waitForTimeout(45000);
-    await selectControllerDevField(page, 'fld-store', 'c030020');
+    await page.locator('[data-testid="store-combobox-trigger"]').click();
+    await page.locator('[data-testid="store-option-zz-qa-store-b"]').click();
+    await page.locator('[data-testid="btn-switch-confirm"]').click();
     await page.waitForTimeout(5000);
     await page.waitForTimeout(70000);
     const devLoginAfter = await readFakeCloudDevLoginCount();
@@ -147,7 +141,7 @@ test.describe('controller store picker evidence (fake-cloud)', () => {
       listStoresAfterBoot,
       listStoresAfter,
       listStoresDeltaAfterBoot: listStoresAfter - listStoresAfterBoot,
-      storeSwitchTarget: 'c030020',
+      storeSwitchTarget: 'zz-qa-store-b',
       evidenceEndpoint: 'artifacts/store-picker-self-qa/evidence/3c-devlogin-liststores-2min.json',
     };
     writeEvidence('3c-devlogin-liststores-2min.json', evidence);
@@ -169,7 +163,7 @@ test.describe('controller store picker evidence (fake-cloud)', () => {
     await boardB.waitForFunction(() => Boolean(window.receiverCloud), { timeout: 30000 });
     const page = await ctx.newPage();
     await installBundledCloudRouteShim(page);
-    await page.goto(`${BASE}/controller/?mode=cloud&store=c030020`);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-a`);
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 30000 });
     await page.evaluate(() => window.__controller.refreshStoreListFromCloud());
     await expandControllerZone(page, 'sec-connect');
@@ -183,18 +177,26 @@ test.describe('controller store picker evidence (fake-cloud)', () => {
     const values = options.map((o) => o.value);
     const sorted = values.slice().sort((a, b) => a.localeCompare(b));
     const hasOnlineOfflineWords = options.every((o) => /online|offline/.test(o.text));
-    const hasColorClass = options.every((o) => o.className === 'store-online' || o.className === 'store-offline');
+    const valuedOptions = options.filter((o) => o.value);
+    const hasColorClass = valuedOptions.every(
+      (o) => o.className === 'store-online' || o.className === 'store-offline',
+    );
+    const hasOnlineBadge = await page
+      .locator('[data-testid="store-option-zz-qa-store-a"] .store-option-badge.online')
+      .count();
     const evidence = {
       test: 'controller-store-picker-evidence.spec.mjs › 3d options sorted by storeId with online/offline text and color class',
       options,
       sortedMatches: JSON.stringify(values) === JSON.stringify(sorted),
       hasOnlineOfflineWords,
       hasColorClass,
+      hasOnlineBadge,
     };
     writeEvidence('3d-sort-online-offline.json', evidence);
     expect(evidence.sortedMatches).toBe(true);
     expect(evidence.hasOnlineOfflineWords).toBe(true);
     expect(evidence.hasColorClass).toBe(true);
+    expect(evidence.hasOnlineBadge).toBeGreaterThan(0);
     await ctx.close();
   });
 });

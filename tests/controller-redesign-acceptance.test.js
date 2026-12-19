@@ -87,22 +87,21 @@ test('acceptance 1: light theme header and store section before quick send in HT
   assert.doesNotMatch(css, /\.top\s*\{[^}]*background:\s*#161616/);
 });
 
-test('acceptance 2: operator picker filter keeps only c030020, a17, and URL pin', function () {
+test('acceptance 2: universal cloud menu excludes legacy stores and keeps QA test rows', function () {
   const S = loadStoreList();
+  const html = readUtf8('controller/index.html');
+  assert.match(html, /id="store-combobox"/);
+  assert.match(html, /data-testid="board-preview-iframe"/);
   const rows = [
     { storeId: 'c030020' },
     { storeId: 'a17' },
     { storeId: 's120030' },
+    { storeId: 's030540' },
     { storeId: 'zz-qa-store-a', test: true },
     { storeId: 'zz-qa-ci-store', test: true },
   ];
-  const filtered = S.filterStoresForOperatorPicker(rows, '');
-  assert.deepEqual(filtered.map((s) => s.storeId), ['c030020', 'a17']);
-  const pinned = S.filterStoresForOperatorPicker(rows, 'zz-qa-ci-store');
-  assert.deepEqual(
-    pinned.map((s) => s.storeId).sort(),
-    ['a17', 'c030020', 'zz-qa-ci-store'].sort(),
-  );
+  const filtered = S.filterStoresForUniversalPicker(rows);
+  assert.deepEqual(filtered.map((s) => s.storeId).sort(), ['s030540', 'zz-qa-ci-store', 'zz-qa-store-a'].sort());
 });
 
 test('acceptance 3: send button larger min-height than generic buttons', function () {

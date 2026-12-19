@@ -26,6 +26,27 @@ test('sortStoresByStoreId ascending', function () {
   assert.deepEqual(sorted.map((s) => s.storeId), ['c030020', 's120030', 'zz-qa-store-b']);
 });
 
+test('filterStoresForUniversalPicker normalizes blocked store casing', function () {
+  const S = loadStoreList();
+  const rows = [{ storeId: 'C030020' }, { storeId: 's030540' }];
+  assert.deepEqual(S.filterStoresForUniversalPicker(rows).map((s) => s.storeId), ['s030540']);
+});
+
+test('filterStoresForUniversalPicker drops legacy blocked stores and keeps test stores', function () {
+  const S = loadStoreList();
+  const rows = [
+    { storeId: 's030540' },
+    { storeId: 's120030' },
+    { storeId: 'a17' },
+    { storeId: 'c030020' },
+    { storeId: 'zz-qa-store-a', test: true },
+  ];
+  assert.deepEqual(S.filterStoresForUniversalPicker(rows).map((s) => s.storeId), [
+    's030540',
+    'zz-qa-store-a',
+  ]);
+});
+
 test('filterStoresForOperatorPicker keeps c030020, a17, and URL pin only', function () {
   const S = loadStoreList();
   const rows = [

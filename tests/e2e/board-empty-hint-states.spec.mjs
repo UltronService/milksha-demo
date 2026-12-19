@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { clickControllerDevButton, connectController, fillControllerDevField, resetCloudState, selectControllerDevField, urlsForMode } from './harness.mjs';
+import {
+  clickControllerDevButton,
+  connectController,
+  fillControllerDevField,
+  resetCloudState,
+  selectControllerDevField,
+  urlsForMode,
+  waitForReceiverOnline,
+} from './harness.mjs';
 import { e2eArtifactsDir } from './artifact-dir.mjs';
 
 const ART = e2eArtifactsDir();
@@ -28,7 +36,9 @@ test.describe('guest board empty hint states', () => {
     await receiver.goto(recv);
     await controller.goto(ctrl);
     await connectController(controller, 'local');
-    await expect(controller.locator('#online-state')).toContainText('在線', { timeout: 20000 });
+    await expect(controller.locator('#online-state[data-connected="1"]')).toBeVisible({ timeout: 20000 });
+    await waitForReceiverOnline(receiver, 'local');
+    await expect(controller.locator('#online-state')).toContainText('看板 在線', { timeout: 30000 });
     await receiver.setViewportSize(VIEW);
     return { ctx, receiver, controller };
   }

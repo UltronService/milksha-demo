@@ -60,7 +60,7 @@ test.describe('controller cloud store picker', () => {
         body: JSON.stringify({ code: 'dev_store_registry_full', message: 'registry full' }),
       });
     });
-    await page.goto(`${BASE}/controller/?mode=cloud&store=c030020`);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-a`);
     await expandControllerZone(page, 'sec-connect');
     const banner = page.locator('[data-testid="store-not-allowed-banner"]');
     await expect(banner).toBeVisible({ timeout: 20000 });
@@ -109,13 +109,16 @@ test.describe('controller cloud store picker', () => {
     await controller.waitForSelector('#online-state[data-connected="1"]', { timeout: 30000 });
     await expect(controller.locator('#online-state')).toContainText('在線', { timeout: 20000 });
     await expandControllerZone(controller, 'sec-connect');
-    await selectControllerDevField(controller, 'fld-store', 'c030020');
+    await controller.locator('[data-testid="store-combobox-trigger"]').click();
+    await controller.locator('[data-testid="store-option-zz-qa-store-b"]').click();
+    await expect(controller.locator('[data-testid="switch-store-modal"]')).toBeVisible();
+    await controller.locator('[data-testid="btn-switch-confirm"]').click();
     await controller.waitForTimeout(500);
     await expect(controller.locator('#online-state')).not.toContainText('在線');
     await expect(controller.locator('[data-testid="btn-send-numbers"]')).toBeDisabled();
     const boardB = await ctx.newPage();
     await installBundledCloudRouteShim(boardB);
-    await boardB.goto(`${BASE}/?mode=cloud&store=c030020`);
+    await boardB.goto(`${BASE}/?mode=cloud&store=zz-qa-store-b`);
     await boardB.waitForFunction(() => Boolean(window.receiverCloud), { timeout: 30000 });
     await expect(controller.locator('#online-state')).toContainText('在線', { timeout: 30000 });
     await ctx.close();
@@ -143,7 +146,7 @@ test.describe('controller cloud store picker', () => {
     const ctx = await isolatedCloudContext(browser);
     const page = await ctx.newPage();
     await installBundledCloudRouteShim(page);
-    await page.goto(`${BASE}/controller/?mode=cloud&store=c030020`);
+    await page.goto(`${BASE}/controller/?mode=cloud&store=zz-qa-store-a`);
     await page.waitForSelector('#online-state[data-connected="1"]', { timeout: 30000 });
     await page.route('**/listStores', async (route) => {
       await route.fulfill({ status: 503, body: 'down' });
@@ -153,7 +156,7 @@ test.describe('controller cloud store picker', () => {
     const hint = page.locator('[data-testid="store-list-fetch-hint"]');
     await expect(hint).toBeVisible();
     const values = await page.locator('#fld-store option').evaluateAll((opts) => opts.map((o) => o.value));
-    expect(values.includes('c030020')).toBe(true);
+    expect(values.includes('zz-qa-store-a')).toBe(true);
     mkdirSync(ART, { recursive: true });
     await page.screenshot({ path: join(ART, 'store-list-error-hint.png'), fullPage: false });
     await ctx.close();
