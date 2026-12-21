@@ -202,8 +202,35 @@ test('reconnect handler focus schedules recovery heartbeat', async function () {
   }
 });
 
-test('reconnect handler pageshow visibility clock_gap schedule recovery heartbeat', async function (t) {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 10000 });
+test('reconnect handler pageshow schedules recovery heartbeat', async function () {
+  const h = bootDefaultHarness({ skipInitialCloudKick: true });
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+    void h.cloud.scheduleCloudResync('pageshow');
+    await expectRecoveryPulse(h);
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+test('reconnect handler visibility when visible schedules recovery heartbeat', async function () {
+  const h = bootDefaultHarness({ skipInitialCloudKick: true });
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+    h.cloud.setDocumentVisibilityForTests('visible');
+    h.cloud.invokeReconnectHandlerForTests('visibility');
+    await expectRecoveryPulse(h);
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+test('clock_gap schedules recovery heartbeat', async function (t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 5000 });
   t.after(function () {
     t.mock.timers.reset();
   });
@@ -213,16 +240,6 @@ test('reconnect handler pageshow visibility clock_gap schedule recovery heartbea
   try {
     await h.cloud.sendHeartbeatForTests();
     await flushAsyncWork(20);
-
-    void h.cloud.scheduleCloudResync('pageshow');
-    await expectRecoveryPulse(h);
-
-    t.mock.timers.tick(3000);
-    h.cloud.setDocumentVisibilityForTests('visible');
-    h.cloud.invokeReconnectHandlerForTests('visibility');
-    await expectRecoveryPulse(h);
-
-    t.mock.timers.tick(3000);
     h.cloud.simulateClockGapForTests();
     await expectRecoveryPulse(h);
   } finally {
@@ -239,6 +256,162 @@ test('markCloudReachable after wasOffline pulses recovery heartbeat', async func
     h.cloud.markCloudUnreachableForTests();
     h.cloud.markCloudReachableForTests();
     await expectRecoveryPulse(h);
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+test('kickBoardRecoveryAfterOffline reachable sends recovery heartbeat', async function () {
+  const h = bootDefaultHarness({ skipInitialCloudKick: true });
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+    void h.cloud.kickBoardRecoveryAfterOfflineForTests('reachable');
+    await expectRecoveryPulse(h);
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+function bootSlowBoardRecoveryHarness() {
+  let heartbeatCalls = 0;
+  let releaseBoardRead;
+  const boardReady = new Promise(function (resolve) {
+    releaseBoardRead = resolve;
+  });
+  const storage = {};
+  const sandbox = {
+    globalThis: {},
+    window: {},
+    document: {
+      visibilityState: 'visible',
+      getElementById: function () {
+        return null;
+      },
+      addEventListener: function () {},
+      removeEventListener: function () {},
+    },
+    localStorage: storage,
+    location: { search: '', reload: function () {} },
+    Set: Set,
+    Date: Date,
+    Intl: Intl,
+    Promise: Promise,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    addEventListener: function () {},
+    removeEventListener: function () {},
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const files = [
+    'js/board/today-board.js',
+    'js/transport/board-seq.js',
+    'js/receiver/validate-request.js',
+    'js/receiver/chime-policy.js',
+    'js/receiver/device-command-time.js',
+    'js/receiver/cloud-runtime.js',
+  ];
+  for (let i = 0; i < files.length; i += 1) {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, files[i]), 'utf8'), sandbox);
+  }
+
+  const boardDoc = {
+    data: {
+      storeId: 'zz-qa-store-a',
+      businessDate: '2026-10-15',
+      seq: 1,
+      updatedAt: '2026-10-15T08:00:00.000Z',
+      source: 'A',
+      tickets: [{ no: '2701', status: 'ready', updatedAt: '2026-10-15T08:00:00.000Z' }],
+    },
+    updateTime: '2026-10-15T08:00:00.000Z',
+    httpDate: '',
+    httpDateReadable: false,
+  };
+
+  const transport = {
+    session: {
+      ensureIdToken: async function () {
+        return 'tok';
+      },
+      isAuthStopped: function () {
+        return false;
+      },
+      isUploadHalted: function () {
+        return false;
+      },
+    },
+    readBoard: async function () {
+      await boardReady;
+      return boardDoc;
+    },
+    readDevice: async function () {
+      return null;
+    },
+    cloudApi: {
+      boxHeartbeat: async function () {
+        heartbeatCalls += 1;
+        return { ok: true };
+      },
+    },
+  };
+
+  const cloud = sandbox.QMS.Receiver.bootReceiverCloud({
+    storeId: 'zz-qa-store-a',
+    deviceId: 'stb-01',
+    transport: transport,
+    skipBootReceiverCache: true,
+    skipInitialCloudKick: true,
+    enableTestPollHook: true,
+    showCloudOfflineUi: true,
+    milkshaRuntime: {
+      applyPayload: function () {},
+      setCloudOfflineVisible: function () {},
+      setCloudPausedVisible: function () {},
+    },
+  });
+
+  return {
+    cloud: cloud,
+    getHeartbeatCalls: function () {
+      return heartbeatCalls;
+    },
+    releaseBoardRead: function () {
+      releaseBoardRead();
+    },
+  };
+}
+
+test('recovery pulse while board recovery already in flight', async function (t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 0 });
+  t.after(function () {
+    t.mock.timers.reset();
+  });
+
+  const h = bootSlowBoardRecoveryHarness();
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+    void h.cloud.kickBoardRecoveryAfterOfflineForTests('reachable');
+    await flushAsyncWork(5);
+    assert.ok(h.cloud.isBoardRecoveryInFlightForTests(), 'recovery should be in flight');
+    t.mock.timers.tick(2500);
+    const before = h.getHeartbeatCalls();
+    h.cloud.invokeReconnectHandlerForTests('online');
+    await flushAsyncWork(20);
+    assert.equal(
+      h.getHeartbeatCalls(),
+      before + 1,
+      'online during in-flight recovery must still pulse heartbeat',
+    );
+    h.releaseBoardRead();
+    await flushAsyncWork(30);
   } finally {
     h.cloud.destroy();
   }
@@ -429,17 +602,24 @@ test('hidden tab background heartbeat fires once per 120s not every 3s', async f
   h.cloud.setDocumentVisibilityForTests('hidden');
   h.cloud.start();
   try {
-    for (let sec = 1; sec <= 125; sec += 1) {
-      t.mock.timers.tick(1000);
-      await flushAsyncWork(3);
-    }
+    const stepSeconds = async function (fromSec, toSec) {
+      for (let sec = fromSec; sec <= toSec; sec += 1) {
+        t.mock.timers.tick(1000);
+        await flushAsyncWork(2);
+      }
+    };
+
+    await stepSeconds(1, 9);
+    assert.equal(h.getHeartbeatCalls(), 0, 'no heartbeat at 3s/6s/9s window');
+
+    await stepSeconds(10, 120);
     assert.equal(h.getHeartbeatCalls(), 1, 'first background heartbeat at 120s');
 
-    for (let sec = 1; sec <= 120; sec += 1) {
-      t.mock.timers.tick(1000);
-      await flushAsyncWork(3);
-    }
+    await stepSeconds(121, 240);
     assert.equal(h.getHeartbeatCalls(), 2, 'second background heartbeat at 240s');
+
+    await stepSeconds(241, 250);
+    assert.equal(h.getHeartbeatCalls(), 2, 'no third heartbeat before 360s at 250s');
   } finally {
     h.cloud.destroy();
   }

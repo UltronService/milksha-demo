@@ -705,7 +705,7 @@
       );
     }
 
-    function pulseRecoveryHeartbeatAfterAuth(reason, pulseOpts) {
+    function sendRecoveryPulseBeforeInFlightGuard(reason, pulseOpts) {
       if (!shouldPulseHeartbeatOnBoardRecovery(reason)) {
         return;
       }
@@ -714,6 +714,10 @@
       }
       syncCloudOfflineUi(false);
       sendRecoveryHeartbeat();
+    }
+
+    function pulseRecoveryHeartbeatAfterAuth(reason, pulseOpts) {
+      sendRecoveryPulseBeforeInFlightGuard(reason, pulseOpts);
     }
 
     function onVisibilityForHeartbeat() {
@@ -826,11 +830,7 @@
       }
       const pulseOpts = kickOpts || null;
       if (boardRecoveryInFlight) {
-        if (shouldPulseHeartbeatOnBoardRecovery(reason)) {
-          boardRecoveryInFlight = boardRecoveryInFlight.then(function () {
-            pulseRecoveryHeartbeatAfterAuth(reason, pulseOpts);
-          });
-        }
+        sendRecoveryPulseBeforeInFlightGuard(reason, pulseOpts);
         return boardRecoveryInFlight;
       }
       boardRecoveryKickCount += 1;
@@ -949,11 +949,7 @@
       }
       const recoveryReason = 'resync_' + reason;
       if (resyncInFlight) {
-        if (shouldPulseHeartbeatOnBoardRecovery(recoveryReason)) {
-          resyncInFlight = resyncInFlight.then(function () {
-            pulseRecoveryHeartbeatAfterAuth(recoveryReason);
-          });
-        }
+        sendRecoveryPulseBeforeInFlightGuard(recoveryReason, null);
         return resyncInFlight;
       }
       resyncInFlight = Promise.resolve()
@@ -1686,10 +1682,12 @@
         noteTickWallClock();
         onSyncAuthUi();
         syncCloudGuestStatusUi();
+        const heartbeatEveryMs = effectiveHeartbeatIntervalMs();
         if (
           documentHiddenForHeartbeat() &&
+          heartbeatEveryMs > 0 &&
           tickMs > 0 &&
-          tickMs % effectiveHeartbeatIntervalMs() === 0
+          tickMs % heartbeatEveryMs === 0
         ) {
           sendHeartbeat({ automatic: true, fromSchedule: true });
         }
@@ -1886,6 +1884,12 @@
       };
       api.markCloudReachableForTests = function () {
         markCloudReachable();
+      };
+      api.kickBoardRecoveryAfterOfflineForTests = function (reason) {
+        return kickBoardRecoveryAfterOffline(reason || 'reachable');
+      };
+      api.isBoardRecoveryInFlightForTests = function () {
+        return Boolean(boardRecoveryInFlight);
       };
       api.setDocumentVisibilityForTests = function (state) {
         if (root.document) {
