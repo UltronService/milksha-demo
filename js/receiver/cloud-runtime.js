@@ -113,7 +113,7 @@
     let cloudOfflineUiVisible = false;
     let lastHeartbeatSucceeded = true;
     let lastHeartbeatSentAtMs = 0;
-    let lastRecoveryHeartbeatDebounceMs = 0;
+    let lastRecoveryHeartbeatDebounceMs = -RECOVERY_HEARTBEAT_DEBOUNCE_MS;
     let heartbeatRecoveryPending = false;
     let offlineResyncBackoffMs = OFFLINE_WATCHDOG_RESYNC_MS;
     let nextOfflineWatchdogAtMs = 0;
@@ -696,12 +696,24 @@
     function shouldPulseHeartbeatOnBoardRecovery(reason) {
       const r = String(reason || '');
       return (
+        r === 'reachable' ||
         r === 'resync_online' ||
         r === 'resync_focus' ||
         r === 'resync_pageshow' ||
         r === 'resync_visibility' ||
         r === 'resync_clock_gap'
       );
+    }
+
+    function pulseRecoveryHeartbeatAfterAuth(reason, pulseOpts) {
+      if (!shouldPulseHeartbeatOnBoardRecovery(reason)) {
+        return;
+      }
+      if (pulseOpts && pulseOpts.skipRecoveryHeartbeatPulse === true) {
+        return;
+      }
+      syncCloudOfflineUi(false);
+      sendRecoveryHeartbeat();
     }
 
     function onVisibilityForHeartbeat() {
@@ -808,15 +820,18 @@
       }
     }
 
-    function kickBoardRecoveryAfterOffline(reason) {
+    function kickBoardRecoveryAfterOffline(reason, kickOpts) {
       if (simulateOffline || authBlocksBoardSync()) {
         return Promise.resolve();
       }
+      const pulseOpts = kickOpts || null;
       if (boardRecoveryInFlight) {
+        if (shouldPulseHeartbeatOnBoardRecovery(reason)) {
+          boardRecoveryInFlight = boardRecoveryInFlight.then(function () {
+            pulseRecoveryHeartbeatAfterAuth(reason, pulseOpts);
+          });
+        }
         return boardRecoveryInFlight;
-      }
-      if (shouldPulseHeartbeatOnBoardRecovery(reason)) {
-        sendRecoveryHeartbeat();
       }
       boardRecoveryKickCount += 1;
       beginPostOfflineFastPollWindow();
@@ -827,6 +842,7 @@
           return resyncFirebaseAuthAfterOffline();
         })
         .then(function () {
+          pulseRecoveryHeartbeatAfterAuth(reason, pulseOpts);
           if (boardListenActive || firestoreRealtime) {
             enterPollFallback();
           }
@@ -873,7 +889,7 @@
         syncCloudOfflineUi(false);
         heartbeatRecoveryPending = false;
         if (!skipRecoveryKick) {
-          kickBoardRecoveryAfterOffline('reachable');
+          kickBoardRecoveryAfterOffline('reachable', opts);
         }
       }
     }
@@ -931,12 +947,18 @@
       if (simulateOffline || authBlocksBoardSync()) {
         return Promise.resolve();
       }
+      const recoveryReason = 'resync_' + reason;
       if (resyncInFlight) {
+        if (shouldPulseHeartbeatOnBoardRecovery(recoveryReason)) {
+          resyncInFlight = resyncInFlight.then(function () {
+            pulseRecoveryHeartbeatAfterAuth(recoveryReason);
+          });
+        }
         return resyncInFlight;
       }
       resyncInFlight = Promise.resolve()
         .then(function () {
-          return kickBoardRecoveryAfterOffline('resync_' + reason);
+          return kickBoardRecoveryAfterOffline(recoveryReason);
         })
         .finally(function () {
           resyncInFlight = null;
@@ -1545,7 +1567,7 @@
         pushBootTimeline('heartbeat_ok', {});
         if (heartbeatRecoveryPending) {
           heartbeatRecoveryPending = false;
-          markCloudReachable();
+          markCloudReachable({ skipRecoveryHeartbeatPulse: true });
         } else if (!cloudReachable) {
           /* heartbeat ok; board sync still offline — skip recovery kick */
         } else {
@@ -1664,7 +1686,11 @@
         noteTickWallClock();
         onSyncAuthUi();
         syncCloudGuestStatusUi();
-        if (documentHiddenForHeartbeat() && tickMs % heartbeatEverySec() === 0) {
+        if (
+          documentHiddenForHeartbeat() &&
+          tickMs > 0 &&
+          tickMs % effectiveHeartbeatIntervalMs() === 0
+        ) {
           sendHeartbeat({ automatic: true, fromSchedule: true });
         }
         if (
@@ -1854,6 +1880,38 @@
       };
       api.noteOfflineWatchdogResyncForTests = function () {
         noteOfflineWatchdogResyncTriggered();
+      };
+      api.markCloudUnreachableForTests = function () {
+        markCloudUnreachable({ message: 'test_unreachable' });
+      };
+      api.markCloudReachableForTests = function () {
+        markCloudReachable();
+      };
+      api.setDocumentVisibilityForTests = function (state) {
+        if (root.document) {
+          root.document.visibilityState = state === 'hidden' ? 'hidden' : 'visible';
+        }
+      };
+      api.invokeReconnectHandlerForTests = function (kind) {
+        if (kind === 'online') {
+          onWindowOnline();
+          return;
+        }
+        if (kind === 'focus') {
+          onWindowFocus();
+          return;
+        }
+        if (kind === 'pageshow') {
+          onPageShow({});
+          return;
+        }
+        if (kind === 'visibility') {
+          onVisibilityForHeartbeat();
+        }
+      };
+      api.simulateClockGapForTests = function () {
+        lastTickWallMs = Date.now() - 25000;
+        noteTickWallClock();
       };
     }
     return api;

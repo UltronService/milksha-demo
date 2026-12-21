@@ -74,7 +74,19 @@ function bootDefaultHarness(options) {
       },
     },
     readBoard: async function () {
-      return null;
+      return {
+        data: {
+          storeId: 'zz-qa-store-a',
+          businessDate: '2026-10-15',
+          seq: 1,
+          updatedAt: '2026-10-15T08:00:00.000Z',
+          source: 'A',
+          tickets: [{ no: '2701', status: 'ready', updatedAt: '2026-10-15T08:00:00.000Z' }],
+        },
+        updateTime: '2026-10-15T08:00:00.000Z',
+        httpDate: '',
+        httpDateReadable: false,
+      };
     },
     readDevice: async function () {
       return null;
@@ -152,22 +164,108 @@ test('offline watchdog backoff caps at 15000 ms with 120000 heartbeat default', 
   );
 });
 
+async function expectRecoveryPulse(h, flushRounds) {
+  const before = h.getHeartbeatCalls();
+  await flushAsyncWork(flushRounds || 40);
+  assert.equal(
+    h.getHeartbeatCalls(),
+    before + 1,
+    'expected recovery heartbeat pulse, count=' + h.getHeartbeatCalls(),
+  );
+}
+
 test('recovery resync sends immediate heartbeat within 120000 throttle window', async function () {
   const h = bootDefaultHarness({ skipInitialCloudKick: true });
   h.cloud.start();
   try {
     await h.cloud.sendHeartbeatForTests();
     await flushAsyncWork(20);
-    const before = h.getHeartbeatCalls();
-    assert.equal(before, 1);
+    assert.equal(h.getHeartbeatCalls(), 1);
 
-    await h.cloud.scheduleCloudResync('online');
-    await flushAsyncWork(40);
-    assert.equal(
-      h.getHeartbeatCalls(),
-      before + 1,
-      'resync recovery must send non-automatic heartbeat without waiting 120s',
-    );
+    void h.cloud.scheduleCloudResync('online');
+    await expectRecoveryPulse(h);
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+test('reconnect handler focus schedules recovery heartbeat', async function () {
+  const h = bootDefaultHarness({ skipInitialCloudKick: true });
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+    h.cloud.invokeReconnectHandlerForTests('focus');
+    await expectRecoveryPulse(h);
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+test('reconnect handler pageshow visibility clock_gap schedule recovery heartbeat', async function (t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 10000 });
+  t.after(function () {
+    t.mock.timers.reset();
+  });
+
+  const h = bootDefaultHarness({ skipInitialCloudKick: true });
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+
+    void h.cloud.scheduleCloudResync('pageshow');
+    await expectRecoveryPulse(h);
+
+    t.mock.timers.tick(3000);
+    h.cloud.setDocumentVisibilityForTests('visible');
+    h.cloud.invokeReconnectHandlerForTests('visibility');
+    await expectRecoveryPulse(h);
+
+    t.mock.timers.tick(3000);
+    h.cloud.simulateClockGapForTests();
+    await expectRecoveryPulse(h);
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+test('markCloudReachable after wasOffline pulses recovery heartbeat', async function () {
+  const h = bootDefaultHarness({ skipInitialCloudKick: true });
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+    h.cloud.markCloudUnreachableForTests();
+    h.cloud.markCloudReachableForTests();
+    await expectRecoveryPulse(h);
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+test('recovery heartbeat debounce suppresses duplicate within 2s', async function (t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 0 });
+  t.after(function () {
+    t.mock.timers.reset();
+  });
+
+  const h = bootDefaultHarness({ skipInitialCloudKick: true });
+  h.cloud.start();
+  try {
+    void h.cloud.scheduleCloudResync('online');
+    await flushAsyncWork(30);
+    assert.equal(h.getHeartbeatCalls(), 1);
+
+    t.mock.timers.tick(500);
+    void h.cloud.scheduleCloudResync('focus');
+    await flushAsyncWork(30);
+    assert.equal(h.getHeartbeatCalls(), 1, 'within 2s debounce should not pulse again');
+
+    t.mock.timers.tick(2000);
+    void h.cloud.scheduleCloudResync('focus');
+    await flushAsyncWork(30);
+    assert.equal(h.getHeartbeatCalls(), 2, 'after 2s debounce window may pulse again');
   } finally {
     h.cloud.destroy();
   }
@@ -295,40 +393,54 @@ test('scheduled automatic heartbeat fires every 120000 ms with 300ms RTT (not ev
   });
 
   const h = bootTimedHarnessWithRtt(300);
-  let afterFirstPeriod = 0;
   h.cloud.start();
   try {
     void h.cloud.sendHeartbeatForTests();
     t.mock.timers.tick(1000);
     await flushAsyncWork(20);
-    assert.equal(h.getHeartbeatCalls(), 1, 'baseline at t=0');
+    assert.equal(h.getHeartbeatCalls(), 1, 'manual baseline at t=0');
 
-    t.mock.timers.tick(DEFAULT_HEARTBEAT_MS);
-    await flushAsyncWork(15);
-    t.mock.timers.tick(1000);
+    for (let sec = 1; sec <= 120; sec += 1) {
+      t.mock.timers.tick(1000);
+      await flushAsyncWork(3);
+    }
     await flushAsyncWork(20);
-    afterFirstPeriod = h.getHeartbeatCalls();
-    assert.ok(
-      afterFirstPeriod >= 2,
-      'expected at least one scheduled heartbeat after 120s, got ' + afterFirstPeriod,
-    );
+    assert.equal(h.getHeartbeatCalls(), 2, 'scheduled heartbeat at 120s');
 
-    t.mock.timers.tick(DEFAULT_HEARTBEAT_MS);
-    await flushAsyncWork(15);
-    t.mock.timers.tick(1000);
+    for (let sec = 1; sec <= 120; sec += 1) {
+      t.mock.timers.tick(1000);
+      await flushAsyncWork(3);
+    }
     await flushAsyncWork(20);
+    assert.equal(h.getHeartbeatCalls(), 3, 'scheduled heartbeat at 240s');
   } finally {
     h.cloud.destroy();
     await flushAsyncWork(10);
   }
+});
 
-  const total = h.getHeartbeatCalls();
-  assert.ok(
-    total >= 3,
-    'expected heartbeats at 0s, 120s, and 240s (not 240s-only cadence); got ' + total,
-  );
-  assert.ok(
-    afterFirstPeriod >= 2,
-    'first 120s period should include scheduled heartbeat; got ' + afterFirstPeriod,
-  );
+test('hidden tab background heartbeat fires once per 120s not every 3s', async function (t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 0 });
+  t.after(function () {
+    t.mock.timers.reset();
+  });
+
+  const h = bootTimedHarnessWithRtt(0);
+  h.cloud.setDocumentVisibilityForTests('hidden');
+  h.cloud.start();
+  try {
+    for (let sec = 1; sec <= 125; sec += 1) {
+      t.mock.timers.tick(1000);
+      await flushAsyncWork(3);
+    }
+    assert.equal(h.getHeartbeatCalls(), 1, 'first background heartbeat at 120s');
+
+    for (let sec = 1; sec <= 120; sec += 1) {
+      t.mock.timers.tick(1000);
+      await flushAsyncWork(3);
+    }
+    assert.equal(h.getHeartbeatCalls(), 2, 'second background heartbeat at 240s');
+  } finally {
+    h.cloud.destroy();
+  }
 });
