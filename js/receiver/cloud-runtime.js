@@ -13,6 +13,7 @@
   const FALLBACK_BOARD_POLL_MS = 60000;
   const OFFLINE_RECOVERY_BOARD_POLL_MS = 2000;
   const OFFLINE_WATCHDOG_RESYNC_MS = 3000;
+  const OFFLINE_WATCHDOG_BACKOFF_CAP_MS = 15000;
   const POST_OFFLINE_FAST_POLL_MS = 2000;
   const POST_OFFLINE_FAST_POLL_WINDOW_MS = 45000;
 
@@ -640,7 +641,7 @@
     function scheduleNextOfflineWatchdogAttempt() {
       offlineResyncBackoffMs = Math.min(
         Math.max(OFFLINE_WATCHDOG_RESYNC_MS, offlineResyncBackoffMs * 2),
-        effectiveHeartbeatIntervalMs(),
+        OFFLINE_WATCHDOG_BACKOFF_CAP_MS,
       );
       nextOfflineWatchdogAtMs = Date.now() + offlineResyncBackoffMs;
     }
@@ -1577,7 +1578,7 @@
       syncGuestClockAfterBoot();
 
       const kick = function () {
-        sendHeartbeat({ automatic: true });
+        sendHeartbeat();
         pollBoard();
         pollDevice();
       };
@@ -1588,7 +1589,7 @@
             kick();
             for (let burst = 1; burst <= 4; burst += 1) {
               root.setTimeout(function () {
-                sendHeartbeat({ automatic: true });
+                sendHeartbeat();
               }, burst * 500);
             }
             startFirestoreRealtimeIfPossible().catch(function () {
@@ -1810,6 +1811,18 @@
           },
           row.deviceData || null,
         );
+      };
+      api.getEffectiveHeartbeatIntervalMsForTests = function () {
+        return effectiveHeartbeatIntervalMs();
+      };
+      api.getHeartbeatEverySecForTests = function () {
+        return heartbeatEverySec();
+      };
+      api.getOfflineResyncBackoffMsForTests = function () {
+        return offlineResyncBackoffMs;
+      };
+      api.noteOfflineWatchdogResyncForTests = function () {
+        noteOfflineWatchdogResyncTriggered();
       };
     }
     return api;

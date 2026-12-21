@@ -45,15 +45,20 @@ test('config-resolve sharedTiming default heartbeatIntervalMs is 120000', functi
   assert.equal(cfg.heartbeatIntervalMs, EXPECTED_MS);
 });
 
-test('cloud-runtime uses 120000 ms fallback when heartbeatIntervalMs omitted', function () {
-  const src = fs.readFileSync(path.join(ROOT, 'js/receiver/cloud-runtime.js'), 'utf8');
-  assert.match(src, /options\.heartbeatIntervalMs \|\| 120000/);
-});
-
 test('store-list ONLINE_WINDOW_SEC_DEFAULT aligns with 6 minute cloud window', function () {
   const sandbox = { QMS: { Controller: {} } };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'controller/store-list.js'), 'utf8'), sandbox);
   assert.equal(sandbox.QMS.Controller.StoreList.ONLINE_WINDOW_SEC_DEFAULT, 360);
+});
+
+test('controller default heartbeat timeout field is 360 seconds', function () {
+  const html = fs.readFileSync(path.join(ROOT, 'controller/index.html'), 'utf8');
+  assert.match(html, /fld-heartbeat-timeout[^>]+value="360"/);
+});
+
+test('local-cloud-shim LOCAL_DEVICE_STALE_MS is 300000 (5 min)', function () {
+  const src = fs.readFileSync(path.join(ROOT, 'js/transport/local-cloud-shim.js'), 'utf8');
+  assert.match(src, /LOCAL_DEVICE_STALE_MS\s*=\s*300000/);
 });
