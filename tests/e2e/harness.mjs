@@ -736,19 +736,23 @@ export async function connectController(page, mode) {
   } else if (mode === 'cloud') {
     await page.waitForTimeout(2000);
   } else {
-    await kickLocalReceiverHeartbeatFromSiblingPages(page);
-    try {
-      await page.waitForFunction(
-        () => document.getElementById('online-state')?.getAttribute('data-board-online') === '1',
-        { timeout: 45000 },
-      );
-    } catch {
-      await kickLocalReceiverHeartbeatFromSiblingPages(page);
-      await page.waitForFunction(
-        () => document.getElementById('online-state')?.getAttribute('data-board-online') === '1',
-        { timeout: 15000 },
-      );
+    const kicked = await kickLocalReceiverHeartbeatFromSiblingPages(page);
+    if (kicked) {
+      try {
+        await page.waitForFunction(
+          () => document.getElementById('online-state')?.getAttribute('data-board-online') === '1',
+          { timeout: 45000 },
+        );
+      } catch {
+        await kickLocalReceiverHeartbeatFromSiblingPages(page);
+        await page.waitForFunction(
+          () => document.getElementById('online-state')?.getAttribute('data-board-online') === '1',
+          { timeout: 15000 },
+        );
+      }
+      await page.waitForTimeout(200);
+    } else {
+      await page.waitForTimeout(400);
     }
-    await page.waitForTimeout(200);
   }
 }
