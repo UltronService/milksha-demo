@@ -71,7 +71,7 @@
     const milkshaRuntime = options.milkshaRuntime || null;
     const boardPollMs = options.boardPollIntervalMs || 2000;
     const devicePollMs = options.devicePollIntervalMs || 5000;
-    const heartbeatMs = options.heartbeatIntervalMs || 15000;
+    const heartbeatMs = options.heartbeatIntervalMs || 120000;
     const onStatusLine = options.onStatusLine || function () {};
     const onBoardAck = options.onBoardAck || function () {};
     const onAuthFailure = options.onAuthFailure || function () {};

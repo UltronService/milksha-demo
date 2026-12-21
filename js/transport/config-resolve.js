@@ -65,7 +65,7 @@
     return {
       boardPollIntervalMs: Number(b.boardPollIntervalMs || 2000),
       devicePollIntervalMs: Number(b.devicePollIntervalMs || 5000),
-      heartbeatIntervalMs: Number(b.heartbeatIntervalMs || 15000),
+      heartbeatIntervalMs: Number(b.heartbeatIntervalMs || 120000),
       posReceiverFunctionName: b.posReceiverFunctionName || 'posReceiver',
       boxHeartbeatFunctionName: b.boxHeartbeatFunctionName || 'boxHeartbeat',
       boxUploadFunctionName: b.boxUploadFunctionName || 'boxUpload',

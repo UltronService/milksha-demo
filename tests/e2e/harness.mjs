@@ -465,7 +465,7 @@ async function readFakeCloudDeviceOnline(page, docPath) {
       if (!last) {
         return false;
       }
-      return Date.now() - Date.parse(last) < 120000;
+      return Date.now() - Date.parse(last) < 360000;
     } catch {
       return false;
     }
