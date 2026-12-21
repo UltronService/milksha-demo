@@ -16,6 +16,7 @@
   const OFFLINE_WATCHDOG_BACKOFF_CAP_MS = 15000;
   const POST_OFFLINE_FAST_POLL_MS = 2000;
   const POST_OFFLINE_FAST_POLL_WINDOW_MS = 45000;
+  const RECOVERY_HEARTBEAT_DEBOUNCE_MS = 2000;
 
   function isDemoMode() {
     try {
@@ -112,6 +113,7 @@
     let cloudOfflineUiVisible = false;
     let lastHeartbeatSucceeded = true;
     let lastHeartbeatSentAtMs = 0;
+    let lastRecoveryHeartbeatDebounceMs = 0;
     let heartbeatRecoveryPending = false;
     let offlineResyncBackoffMs = OFFLINE_WATCHDOG_RESYNC_MS;
     let nextOfflineWatchdogAtMs = 0;
@@ -675,8 +677,31 @@
       }
       const intervalMs = effectiveHeartbeatIntervalMs();
       heartbeatTimer = root.setInterval(function () {
-        sendHeartbeat({ automatic: true });
+        sendHeartbeat({ automatic: true, fromSchedule: true });
       }, intervalMs);
+    }
+
+    function sendRecoveryHeartbeat() {
+      if (simulateOffline || authBlocksHeartbeat()) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastRecoveryHeartbeatDebounceMs < RECOVERY_HEARTBEAT_DEBOUNCE_MS) {
+        return;
+      }
+      lastRecoveryHeartbeatDebounceMs = now;
+      sendHeartbeat();
+    }
+
+    function shouldPulseHeartbeatOnBoardRecovery(reason) {
+      const r = String(reason || '');
+      return (
+        r === 'resync_online' ||
+        r === 'resync_focus' ||
+        r === 'resync_pageshow' ||
+        r === 'resync_visibility' ||
+        r === 'resync_clock_gap'
+      );
     }
 
     function onVisibilityForHeartbeat() {
@@ -789,6 +814,9 @@
       }
       if (boardRecoveryInFlight) {
         return boardRecoveryInFlight;
+      }
+      if (shouldPulseHeartbeatOnBoardRecovery(reason)) {
+        sendRecoveryHeartbeat();
       }
       boardRecoveryKickCount += 1;
       beginPostOfflineFastPollWindow();
@@ -1477,6 +1505,7 @@
     async function sendHeartbeat(sendOpts) {
       const opts = sendOpts || {};
       const automatic = opts.automatic === true;
+      const fromSchedule = opts.fromSchedule === true;
       if (authBlocksHeartbeat()) {
         return;
       }
@@ -1487,12 +1516,14 @@
       const nowMs = Date.now();
       if (
         automatic &&
+        !fromSchedule &&
         !mustSendAck &&
         lastHeartbeatSentAtMs > 0 &&
         nowMs - lastHeartbeatSentAtMs < effectiveHeartbeatIntervalMs()
       ) {
         return;
       }
+      const sendStartedAtMs = nowMs;
       try {
         const ack = pendingAckCommandId || lastAckCommandId || undefined;
         pushBootTimeline('heartbeat_send', { ackCommandId: ack ? String(ack) : '' });
@@ -1509,7 +1540,7 @@
           lastAckCommandId = pendingAckCommandId;
           pendingAckCommandId = '';
         }
-        lastHeartbeatSentAtMs = Date.now();
+        lastHeartbeatSentAtMs = sendStartedAtMs;
         lastHeartbeatSucceeded = true;
         pushBootTimeline('heartbeat_ok', {});
         if (heartbeatRecoveryPending) {
@@ -1634,7 +1665,7 @@
         onSyncAuthUi();
         syncCloudGuestStatusUi();
         if (documentHiddenForHeartbeat() && tickMs % heartbeatEverySec() === 0) {
-          sendHeartbeat({ automatic: true });
+          sendHeartbeat({ automatic: true, fromSchedule: true });
         }
         if (
           commandListenMode === 'poll' &&
