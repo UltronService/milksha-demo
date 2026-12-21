@@ -12,7 +12,7 @@
     defaultCloudMode: true,
     boardPollIntervalMs: 1000,
     devicePollIntervalMs: 5000,
-    heartbeatIntervalMs: 15000,
+    heartbeatIntervalMs: 120000,
     firestoreEmulatorHost: '',
     functionsBaseUrl: '',
     identityToolkitBaseUrl: 'https://identitytoolkit.googleapis.com/v1',

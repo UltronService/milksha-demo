@@ -790,7 +790,7 @@
   }
 
   function heartbeatTimeoutMs() {
-    const sec = Number(document.getElementById('fld-heartbeat-timeout').value) || 120;
+    const sec = Number(document.getElementById('fld-heartbeat-timeout').value) || 360;
     const base = Math.max(5, sec) * 1000;
     const modeEl = document.getElementById('fld-mode');
     if (modeEl && modeEl.value === 'local') {

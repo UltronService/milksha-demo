@@ -13,8 +13,10 @@
   const FALLBACK_BOARD_POLL_MS = 60000;
   const OFFLINE_RECOVERY_BOARD_POLL_MS = 2000;
   const OFFLINE_WATCHDOG_RESYNC_MS = 3000;
+  const OFFLINE_WATCHDOG_BACKOFF_CAP_MS = 15000;
   const POST_OFFLINE_FAST_POLL_MS = 2000;
   const POST_OFFLINE_FAST_POLL_WINDOW_MS = 45000;
+  const RECOVERY_HEARTBEAT_DEBOUNCE_MS = 2000;
 
   function isDemoMode() {
     try {
@@ -71,7 +73,7 @@
     const milkshaRuntime = options.milkshaRuntime || null;
     const boardPollMs = options.boardPollIntervalMs || 2000;
     const devicePollMs = options.devicePollIntervalMs || 5000;
-    const heartbeatMs = options.heartbeatIntervalMs || 15000;
+    const heartbeatMs = options.heartbeatIntervalMs || 120000;
     const onStatusLine = options.onStatusLine || function () {};
     const onBoardAck = options.onBoardAck || function () {};
     const onAuthFailure = options.onAuthFailure || function () {};
@@ -111,6 +113,7 @@
     let cloudOfflineUiVisible = false;
     let lastHeartbeatSucceeded = true;
     let lastHeartbeatSentAtMs = 0;
+    let lastRecoveryHeartbeatDebounceMs = -RECOVERY_HEARTBEAT_DEBOUNCE_MS;
     let heartbeatRecoveryPending = false;
     let offlineResyncBackoffMs = OFFLINE_WATCHDOG_RESYNC_MS;
     let nextOfflineWatchdogAtMs = 0;
@@ -640,7 +643,7 @@
     function scheduleNextOfflineWatchdogAttempt() {
       offlineResyncBackoffMs = Math.min(
         Math.max(OFFLINE_WATCHDOG_RESYNC_MS, offlineResyncBackoffMs * 2),
-        effectiveHeartbeatIntervalMs(),
+        OFFLINE_WATCHDOG_BACKOFF_CAP_MS,
       );
       nextOfflineWatchdogAtMs = Date.now() + offlineResyncBackoffMs;
     }
@@ -674,8 +677,47 @@
       }
       const intervalMs = effectiveHeartbeatIntervalMs();
       heartbeatTimer = root.setInterval(function () {
-        sendHeartbeat({ automatic: true });
+        sendHeartbeat({ automatic: true, fromSchedule: true });
       }, intervalMs);
+    }
+
+    function sendRecoveryHeartbeat() {
+      if (simulateOffline || authBlocksHeartbeat()) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastRecoveryHeartbeatDebounceMs < RECOVERY_HEARTBEAT_DEBOUNCE_MS) {
+        return;
+      }
+      lastRecoveryHeartbeatDebounceMs = now;
+      sendHeartbeat();
+    }
+
+    function shouldPulseHeartbeatOnBoardRecovery(reason) {
+      const r = String(reason || '');
+      return (
+        r === 'reachable' ||
+        r === 'resync_online' ||
+        r === 'resync_focus' ||
+        r === 'resync_pageshow' ||
+        r === 'resync_visibility' ||
+        r === 'resync_clock_gap'
+      );
+    }
+
+    function sendRecoveryPulseBeforeInFlightGuard(reason, pulseOpts) {
+      if (!shouldPulseHeartbeatOnBoardRecovery(reason)) {
+        return;
+      }
+      if (pulseOpts && pulseOpts.skipRecoveryHeartbeatPulse === true) {
+        return;
+      }
+      syncCloudOfflineUi(false);
+      sendRecoveryHeartbeat();
+    }
+
+    function pulseRecoveryHeartbeatAfterAuth(reason, pulseOpts) {
+      sendRecoveryPulseBeforeInFlightGuard(reason, pulseOpts);
     }
 
     function onVisibilityForHeartbeat() {
@@ -782,11 +824,13 @@
       }
     }
 
-    function kickBoardRecoveryAfterOffline(reason) {
+    function kickBoardRecoveryAfterOffline(reason, kickOpts) {
       if (simulateOffline || authBlocksBoardSync()) {
         return Promise.resolve();
       }
+      const pulseOpts = kickOpts || null;
       if (boardRecoveryInFlight) {
+        sendRecoveryPulseBeforeInFlightGuard(reason, pulseOpts);
         return boardRecoveryInFlight;
       }
       boardRecoveryKickCount += 1;
@@ -798,6 +842,7 @@
           return resyncFirebaseAuthAfterOffline();
         })
         .then(function () {
+          pulseRecoveryHeartbeatAfterAuth(reason, pulseOpts);
           if (boardListenActive || firestoreRealtime) {
             enterPollFallback();
           }
@@ -844,7 +889,7 @@
         syncCloudOfflineUi(false);
         heartbeatRecoveryPending = false;
         if (!skipRecoveryKick) {
-          kickBoardRecoveryAfterOffline('reachable');
+          kickBoardRecoveryAfterOffline('reachable', opts);
         }
       }
     }
@@ -902,12 +947,14 @@
       if (simulateOffline || authBlocksBoardSync()) {
         return Promise.resolve();
       }
+      const recoveryReason = 'resync_' + reason;
       if (resyncInFlight) {
+        sendRecoveryPulseBeforeInFlightGuard(recoveryReason, null);
         return resyncInFlight;
       }
       resyncInFlight = Promise.resolve()
         .then(function () {
-          return kickBoardRecoveryAfterOffline('resync_' + reason);
+          return kickBoardRecoveryAfterOffline(recoveryReason);
         })
         .finally(function () {
           resyncInFlight = null;
@@ -1476,6 +1523,7 @@
     async function sendHeartbeat(sendOpts) {
       const opts = sendOpts || {};
       const automatic = opts.automatic === true;
+      const fromSchedule = opts.fromSchedule === true;
       if (authBlocksHeartbeat()) {
         return;
       }
@@ -1486,12 +1534,14 @@
       const nowMs = Date.now();
       if (
         automatic &&
+        !fromSchedule &&
         !mustSendAck &&
         lastHeartbeatSentAtMs > 0 &&
         nowMs - lastHeartbeatSentAtMs < effectiveHeartbeatIntervalMs()
       ) {
         return;
       }
+      const sendStartedAtMs = nowMs;
       try {
         const ack = pendingAckCommandId || lastAckCommandId || undefined;
         pushBootTimeline('heartbeat_send', { ackCommandId: ack ? String(ack) : '' });
@@ -1508,12 +1558,12 @@
           lastAckCommandId = pendingAckCommandId;
           pendingAckCommandId = '';
         }
-        lastHeartbeatSentAtMs = Date.now();
+        lastHeartbeatSentAtMs = sendStartedAtMs;
         lastHeartbeatSucceeded = true;
         pushBootTimeline('heartbeat_ok', {});
         if (heartbeatRecoveryPending) {
           heartbeatRecoveryPending = false;
-          markCloudReachable();
+          markCloudReachable({ skipRecoveryHeartbeatPulse: true });
         } else if (!cloudReachable) {
           /* heartbeat ok; board sync still offline — skip recovery kick */
         } else {
@@ -1577,7 +1627,7 @@
       syncGuestClockAfterBoot();
 
       const kick = function () {
-        sendHeartbeat({ automatic: true });
+        sendHeartbeat();
         pollBoard();
         pollDevice();
       };
@@ -1588,7 +1638,7 @@
             kick();
             for (let burst = 1; burst <= 4; burst += 1) {
               root.setTimeout(function () {
-                sendHeartbeat({ automatic: true });
+                sendHeartbeat();
               }, burst * 500);
             }
             startFirestoreRealtimeIfPossible().catch(function () {
@@ -1632,8 +1682,14 @@
         noteTickWallClock();
         onSyncAuthUi();
         syncCloudGuestStatusUi();
-        if (documentHiddenForHeartbeat() && tickMs % heartbeatEverySec() === 0) {
-          sendHeartbeat({ automatic: true });
+        const heartbeatEveryMs = effectiveHeartbeatIntervalMs();
+        if (
+          documentHiddenForHeartbeat() &&
+          heartbeatEveryMs > 0 &&
+          tickMs > 0 &&
+          tickMs % heartbeatEveryMs === 0
+        ) {
+          sendHeartbeat({ automatic: true, fromSchedule: true });
         }
         if (
           commandListenMode === 'poll' &&
@@ -1810,6 +1866,56 @@
           },
           row.deviceData || null,
         );
+      };
+      api.getEffectiveHeartbeatIntervalMsForTests = function () {
+        return effectiveHeartbeatIntervalMs();
+      };
+      api.getHeartbeatEverySecForTests = function () {
+        return heartbeatEverySec();
+      };
+      api.getOfflineResyncBackoffMsForTests = function () {
+        return offlineResyncBackoffMs;
+      };
+      api.noteOfflineWatchdogResyncForTests = function () {
+        noteOfflineWatchdogResyncTriggered();
+      };
+      api.markCloudUnreachableForTests = function () {
+        markCloudUnreachable({ message: 'test_unreachable' });
+      };
+      api.markCloudReachableForTests = function () {
+        markCloudReachable();
+      };
+      api.kickBoardRecoveryAfterOfflineForTests = function (reason) {
+        return kickBoardRecoveryAfterOffline(reason || 'reachable');
+      };
+      api.isBoardRecoveryInFlightForTests = function () {
+        return Boolean(boardRecoveryInFlight);
+      };
+      api.setDocumentVisibilityForTests = function (state) {
+        if (root.document) {
+          root.document.visibilityState = state === 'hidden' ? 'hidden' : 'visible';
+        }
+      };
+      api.invokeReconnectHandlerForTests = function (kind) {
+        if (kind === 'online') {
+          onWindowOnline();
+          return;
+        }
+        if (kind === 'focus') {
+          onWindowFocus();
+          return;
+        }
+        if (kind === 'pageshow') {
+          onPageShow({});
+          return;
+        }
+        if (kind === 'visibility') {
+          onVisibilityForHeartbeat();
+        }
+      };
+      api.simulateClockGapForTests = function () {
+        lastTickWallMs = Date.now() - 25000;
+        noteTickWallClock();
       };
     }
     return api;

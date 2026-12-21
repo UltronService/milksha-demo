@@ -465,7 +465,7 @@ async function readFakeCloudDeviceOnline(page, docPath) {
       if (!last) {
         return false;
       }
-      return Date.now() - Date.parse(last) < 120000;
+      return Date.now() - Date.parse(last) < 360000;
     } catch {
       return false;
     }
@@ -647,6 +647,41 @@ export async function selectControllerDevField(page, fieldId, value) {
   await field.selectOption(value);
 }
 
+async function kickLocalReceiverHeartbeatFromSiblingPages(controllerPage) {
+  const pages = controllerPage.context().pages();
+  for (let i = 0; i < pages.length; i += 1) {
+    const candidate = pages[i];
+    if (candidate === controllerPage) {
+      continue;
+    }
+    let ready = false;
+    try {
+      ready = await candidate.evaluate(() => {
+        const path = String(window.location.pathname || '');
+        return path.includes('receiver-demo') || path === '/' || path.endsWith('/index.html');
+      });
+    } catch {
+      ready = false;
+    }
+    if (!ready) {
+      continue;
+    }
+    try {
+      await candidate.waitForFunction(() => Boolean(window.receiverCloud), { timeout: 45000 });
+      await candidate.evaluate(() => {
+        if (window.receiverCloud && typeof window.receiverCloud.sendHeartbeat === 'function') {
+          return window.receiverCloud.sendHeartbeat();
+        }
+        return undefined;
+      });
+      return true;
+    } catch {
+      /* try next page */
+    }
+  }
+  return false;
+}
+
 export async function connectController(page, mode) {
   await expandControllerZone(page, 'sec-connect');
   const advancedSummary = page.locator('#advanced-settings summary');
@@ -701,6 +736,23 @@ export async function connectController(page, mode) {
   } else if (mode === 'cloud') {
     await page.waitForTimeout(2000);
   } else {
-    await page.waitForTimeout(400);
+    const kicked = await kickLocalReceiverHeartbeatFromSiblingPages(page);
+    if (kicked) {
+      try {
+        await page.waitForFunction(
+          () => document.getElementById('online-state')?.getAttribute('data-board-online') === '1',
+          { timeout: 45000 },
+        );
+      } catch {
+        await kickLocalReceiverHeartbeatFromSiblingPages(page);
+        await page.waitForFunction(
+          () => document.getElementById('online-state')?.getAttribute('data-board-online') === '1',
+          { timeout: 15000 },
+        );
+      }
+      await page.waitForTimeout(200);
+    } else {
+      await page.waitForTimeout(400);
+    }
   }
 }
