@@ -8,7 +8,7 @@
   QMS.Controller = QMS.Controller || {};
 
   const STORE_LIST_POLL_MS = 30000;
-  const ONLINE_WINDOW_SEC_DEFAULT = 180;
+  const ONLINE_WINDOW_SEC_DEFAULT = 360;
 
   const MSG_STORE_ID_INVALID = '店號格式不對';
   const MSG_STORE_NOT_REGISTERED =

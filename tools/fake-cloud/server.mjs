@@ -295,7 +295,7 @@ function storeHasOnlineBox(storeId) {
     if (!k.startsWith(prefix)) continue;
     if (v.online && v.lastSeen) {
       const age = now - Date.parse(v.lastSeen);
-      if (age < 120000) return true;
+      if (age < 360000) return true;
     }
   }
   return false;
@@ -308,7 +308,7 @@ function storeAllowsPosBoardWrite(storeId) {
     if (!k.startsWith(prefix)) continue;
     if (!v.lastSeen) continue;
     const age = now - Date.parse(v.lastSeen);
-    if (age >= 120000) continue;
+    if (age >= 360000) continue;
     if (v.online === true) return true;
     if (v.simulatedOffline === true) return true;
   }
@@ -816,7 +816,7 @@ const server = http.createServer(async (req, res) => {
       if (name === 'listStores') {
         listStoresRequestCount += 1;
         const now = Date.now();
-        const onlineWindowMs = 180 * 1000;
+        const onlineWindowMs = 360 * 1000;
         const stores = [];
         for (const entry of storeRegistry.values()) {
           const devices = [];
@@ -855,7 +855,7 @@ const server = http.createServer(async (req, res) => {
         stores.sort((a, b) => String(a.storeId).localeCompare(String(b.storeId)));
         return json(res, 200, {
           serverTime: now,
-          onlineWindowSec: 180,
+          onlineWindowSec: 360,
           stores,
         });
       }
