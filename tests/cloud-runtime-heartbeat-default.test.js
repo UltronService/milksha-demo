@@ -757,7 +757,7 @@ test('auth refresh runs before recovery heartbeat with exact count and simulated
 
     void h.cloud.scheduleCloudResync('online');
     await flushAsyncWork(20);
-    assert.equal(h.getEnsureIdTokenCalls(), 1, 'resync must refresh auth via ensureIdToken');
+    assert.equal(h.getEnsureIdTokenCalls(), 1, 'resync must refresh auth via retryFirebaseAuthSync');
     assert.equal(
       h.getHeartbeatCalls(),
       2,
@@ -844,18 +844,29 @@ test('resyncInFlight recovery heartbeat sends simulatedOffline false while offli
     await flushAsyncWork(20);
     h.cloud.markCloudUnreachableForTests();
     assert.equal(h.getCloudOfflineVisible(), true);
+    h.setHeartbeatBlockedForTests(true);
 
     void h.cloud.scheduleCloudResync('online');
-    await flushAsyncWork(5);
+    await flushAsyncWork(20);
     assert.ok(h.cloud.isResyncInFlightForTests(), 'resync should be in flight');
+    assert.equal(
+      h.getCloudOfflineVisible(),
+      true,
+      'blocked recovery pulse must not clear offline ui before focus',
+    );
 
     t.mock.timers.tick(2500);
     const before = h.getHeartbeatCalls();
     h.cloud.invokeReconnectHandlerForTests('focus');
     await flushAsyncWork(20);
-    assert.equal(h.getHeartbeatCalls(), before + 1);
-    assert.equal(h.getLastHeartbeatPayload().simulatedOffline, false);
+    assert.equal(h.getHeartbeatCalls(), before + 1, 'focus must pulse exactly one recovery heartbeat');
+    assert.equal(
+      h.getLastHeartbeatPayload().simulatedOffline,
+      false,
+      '7949ff2-style pulse without presenceRecoveryPulse would send simulatedOffline true here',
+    );
 
+    h.setHeartbeatBlockedForTests(false);
     h.releaseBoardRead();
     await flushAsyncWork(30);
   } finally {
