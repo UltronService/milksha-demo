@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>叫號看板 · 通用控制端（試作）</title>
+    <script>
+      (function () {
+        var path = window.location.pathname;
+        if (/\/universal-controller$/.test(path)) {
+          window.location.replace(path + '/' + window.location.search + window.location.hash);
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./mockup.css" />
+  </head>
+  <body>
+    <p class="mockup-ribbon" role="status">
+      試作畫面 · 控制區為假資料 · 右側預覽預設嵌正式雲端看板（會佔用該店 stb-01 身分）· 僅檢視 UI 請加
+      <code>?preview=demo</code>
+    </p>
+    <p id="board-preview-live-warning" class="board-preview-live-warning" hidden role="alert">
+      目前為<strong>正式看板預覽</strong>：內嵌網址會以雲端模式連線，可能取代該門市現場機上盒的看板連線。若只想看版面，請在網址加上
+      <code>?preview=demo</code>。
+    </p>
+    <header class="app-header">
+      <h1>叫號控制端（通用版試作）</h1>
+      <span
+        id="connection-status-pill"
+        class="connection-status-pill"
+        data-mock-connected="0"
+        aria-live="polite"
+      >
+        <span class="connection-status-dot" aria-hidden="true"></span>
+        <span id="connection-status-pill-label">試作示意 · 未連線</span>
+      </span>
+    </header>
+
+    <div class="mockup-page-layout">
+    <main class="controller-main mockup-page-main">
+      <section class="card universal-store-card" aria-labelledby="universal-store-heading">
+        <h2 class="card-section-title" id="universal-store-heading">門市</h2>
+        <div class="current-store-hero">
+          <span class="hero-label">目前操作門市</span>
+          <div class="hero-store-row">
+            <span id="current-store-id" class="current-store-id">s020500</span>
+            <span id="hero-board-offline" class="hero-offline-badge" hidden>看板尚未連線</span>
+          </div>
+        </div>
+        <span class="store-picker-label" id="store-picker-label">切換門市</span>
+        <div
+          id="store-combobox"
+          class="store-combobox"
+          data-open="0"
+          role="combobox"
+          aria-expanded="false"
+          aria-haspopup="listbox"
+          aria-labelledby="store-picker-label"
+        >
+          <button
+            type="button"
+            id="store-combobox-trigger"
+            class="store-combobox-trigger"
+            aria-controls="store-combobox-list"
+          >
+            s020500
+          </button>
+          <ul id="store-combobox-list" class="store-combobox-list" role="listbox" hidden></ul>
+        </div>
+        <p class="store-top-hint">綠色「在線」為示意：正式版將依看板心跳顯示；換店前會先確認，避免送錯門市。</p>
+        <p id="remember-line" class="remember-hint">
+          已記住本次選擇的門市（存在本機瀏覽器；正式版將由雲端門市清單搭配相同機制）。
+        </p>
+      </section>
+
+      <section class="card zone quick-send">
+        <h2 class="card-section-title">送出號碼</h2>
+        <div class="quick-send-body">
+          <div class="quick-send-fields">
+            <label class="quick-send-label">來源
+              <select id="fld-quick-source" disabled>
+                <option selected>櫃台</option>
+                <option>外送</option>
+                <option>自助</option>
+              </select>
+            </label>
+            <label class="quick-send-label">狀態
+              <select id="fld-quick-status" disabled>
+                <option value="preparing">準備中</option>
+                <option value="ready" selected>請取餐</option>
+              </select>
+            </label>
+            <label class="quick-send-label number-field">號碼
+              <input id="fld-quick-no" value="2001" inputmode="text" autocomplete="off" readonly />
+            </label>
+          </div>
+          <button type="button" class="btn-send-numbers" disabled title="試作畫面不送出">
+            送出號碼
+          </button>
+          <p class="hint quick-send-hint">版面與現行控制端相同；試作中按鈕停用，不會送出任何資料。</p>
+          <p id="transport-route" class="transport-route">路由：試作（未連線）· 門市 s020500</p>
+          <p id="online-state" class="hint online-state-detail">示意狀態：已選門市（假資料）。</p>
+        </div>
+        <div class="cols2" aria-label="看板號碼示意">
+          <div>
+            <h3>準備中（最新）</h3>
+            <ul id="list-prep"></ul>
+          </div>
+          <div>
+            <h3>可取餐（最新）</h3>
+            <ul id="list-ready"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="card clear-board-card" aria-labelledby="clear-board-heading">
+        <h2 class="card-section-title" id="clear-board-heading">清空看板</h2>
+        <p class="clear-board-warning">會立即清除看板上所有號碼，營運中請再三確認。</p>
+        <button type="button" class="btn-clear-board-main" disabled title="試作畫面不執行">
+          清空看板
+        </button>
+      </section>
+    </main>
+
+    <details id="board-preview-details" class="board-preview-panel" open>
+      <summary class="board-preview-summary">門市叫號機畫面預覽</summary>
+      <div class="board-preview-body">
+        <h2 class="board-preview-title">門市叫號機畫面預覽</h2>
+        <p class="board-preview-label">正式版看板網址</p>
+        <p id="board-official-url" class="board-official-url" data-testid="board-official-url"></p>
+        <p id="board-preview-embed-hint" class="board-preview-embed-hint"></p>
+        <div id="board-preview-scaler" class="board-preview-scaler">
+          <div id="board-preview-stage" class="board-preview-stage">
+            <iframe
+              id="board-preview-iframe"
+              class="board-preview-iframe"
+              title="門市叫號機看板預覽"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+            ></iframe>
+          </div>
+        </div>
+      </div>
+    </details>
+    </div>
+
+    <div
+      id="switch-store-modal"
+      class="modal-backdrop"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="switch-store-modal-title"
+    >
+      <div class="modal-panel">
+        <h2 id="switch-store-modal-title">確定要切換門市？</h2>
+        <p>
+          即將由門市 <span class="store-highlight" id="switch-store-from">s020500</span>
+          改為 <span class="store-highlight" id="switch-store-to">s030540</span>。
+          切換後送出的號碼會套用到新門市，請確認是否正確。
+        </p>
+        <div class="modal-actions">
+          <button type="button" id="btn-switch-confirm" class="btn-modal-primary">確認切換</button>
+          <button type="button" id="btn-switch-cancel" class="btn-modal-cancel">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="./mockup.js"></script>
+  </body>
+</html>
