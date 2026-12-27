@@ -208,7 +208,7 @@ test('reconnect handler pageshow schedules recovery heartbeat', async function (
   try {
     await h.cloud.sendHeartbeatForTests();
     await flushAsyncWork(20);
-    void h.cloud.scheduleCloudResync('pageshow');
+    h.cloud.invokeReconnectHandlerForTests('pageshow');
     await expectRecoveryPulse(h);
   } finally {
     h.cloud.destroy();
@@ -589,6 +589,216 @@ test('scheduled automatic heartbeat fires every 120000 ms with 300ms RTT (not ev
   } finally {
     h.cloud.destroy();
     await flushAsyncWork(10);
+  }
+});
+
+function bootHeartbeatPayloadHarness(opts) {
+  const storage = {};
+  let heartbeatCalls = 0;
+  let lastHeartbeatPayload = null;
+  let allowHeartbeatOk = !(opts && opts.blockHeartbeatUntilRelease === true);
+  let releaseBoardRead;
+  const boardReady =
+    opts && opts.slowBoardRead
+      ? new Promise(function (resolve) {
+          releaseBoardRead = resolve;
+        })
+      : null;
+  const sandbox = {
+    globalThis: {},
+    window: {},
+    document: {
+      visibilityState: 'visible',
+      getElementById: function () {
+        return null;
+      },
+      addEventListener: function () {},
+      removeEventListener: function () {},
+    },
+    localStorage: storage,
+    location: { search: '', reload: function () {} },
+    Set: Set,
+    Date: Date,
+    Intl: Intl,
+    Promise: Promise,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    addEventListener: function () {},
+    removeEventListener: function () {},
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const files = [
+    'js/board/today-board.js',
+    'js/transport/board-seq.js',
+    'js/receiver/validate-request.js',
+    'js/receiver/chime-policy.js',
+    'js/receiver/device-command-time.js',
+    'js/receiver/cloud-runtime.js',
+  ];
+  for (let i = 0; i < files.length; i += 1) {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, files[i]), 'utf8'), sandbox);
+  }
+
+  const boardDoc = sampleBoard(1);
+
+  const transport = {
+    session: {
+      ensureIdToken: async function () {
+        return 'tok-refreshed';
+      },
+      isAuthStopped: function () {
+        return false;
+      },
+      isUploadHalted: function () {
+        return false;
+      },
+    },
+    readBoard: async function () {
+      if (boardReady) {
+        await boardReady;
+      }
+      return boardDoc;
+    },
+    readDevice: async function () {
+      return null;
+    },
+    cloudApi: {
+      boxHeartbeat: async function (payload) {
+        heartbeatCalls += 1;
+        lastHeartbeatPayload = payload;
+        if (!allowHeartbeatOk) {
+          throw new Error('heartbeat_blocked_for_test');
+        }
+        return { ok: true };
+      },
+    },
+  };
+
+  let cloudOfflineVisible = false;
+  const cloud = sandbox.QMS.Receiver.bootReceiverCloud({
+    storeId: 'zz-qa-store-a',
+    deviceId: 'stb-01',
+    transport: transport,
+    skipBootReceiverCache: true,
+    skipInitialCloudKick: true,
+    enableTestPollHook: true,
+    showCloudOfflineUi: true,
+    milkshaRuntime: {
+      applyPayload: function () {},
+      setCloudOfflineVisible: function (visible) {
+        cloudOfflineVisible = visible === true;
+      },
+      setCloudPausedVisible: function () {},
+    },
+  });
+
+  return {
+    cloud: cloud,
+    getHeartbeatCalls: function () {
+      return heartbeatCalls;
+    },
+    getLastHeartbeatPayload: function () {
+      return lastHeartbeatPayload;
+    },
+    getCloudOfflineVisible: function () {
+      return cloudOfflineVisible;
+    },
+    releaseBoardRead: function () {
+      if (releaseBoardRead) {
+        releaseBoardRead();
+      }
+    },
+    setHeartbeatBlockedForTests: function (blocked) {
+      allowHeartbeatOk = !blocked;
+    },
+  };
+}
+
+test('after auth refresh recovery heartbeat sends simulatedOffline false', async function () {
+  const h = bootHeartbeatPayloadHarness({ slowBoardRead: true });
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+    h.cloud.markCloudUnreachableForTests();
+    assert.equal(h.getCloudOfflineVisible(), true);
+
+    void h.cloud.scheduleCloudResync('online');
+    await flushAsyncWork(15);
+    const payload = h.getLastHeartbeatPayload();
+    assert.ok(payload, 'expected recovery heartbeat after auth refresh');
+    assert.equal(payload.simulatedOffline, false);
+
+    h.releaseBoardRead();
+    await flushAsyncWork(40);
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+test('recovery pulse before cloud reachable does not clear offline ui', async function () {
+  const h = bootHeartbeatPayloadHarness({ slowBoardRead: true });
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+    h.cloud.markCloudUnreachableForTests();
+    assert.equal(h.getCloudOfflineVisible(), true);
+    h.setHeartbeatBlockedForTests(true);
+
+    void h.cloud.kickBoardRecoveryAfterOfflineForTests('reachable');
+    await flushAsyncWork(3);
+    assert.ok(h.cloud.isBoardRecoveryInFlightForTests());
+    h.cloud.invokeReconnectHandlerForTests('online');
+    await flushAsyncWork(15);
+    assert.equal(
+      h.getCloudOfflineVisible(),
+      true,
+      'in-flight recovery pulse must not clear offline ui before cloud reachable',
+    );
+
+    h.setHeartbeatBlockedForTests(false);
+    h.releaseBoardRead();
+    await flushAsyncWork(40);
+    assert.equal(h.getCloudOfflineVisible(), false, 'offline ui clears after successful recovery');
+  } finally {
+    h.cloud.destroy();
+  }
+});
+
+test('resyncInFlight scheduleCloudResync still pulses recovery heartbeat', async function (t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 0 });
+  t.after(function () {
+    t.mock.timers.reset();
+  });
+
+  const h = bootHeartbeatPayloadHarness({ slowBoardRead: true });
+  h.cloud.start();
+  try {
+    await h.cloud.sendHeartbeatForTests();
+    await flushAsyncWork(20);
+    void h.cloud.scheduleCloudResync('online');
+    await flushAsyncWork(5);
+    assert.ok(h.cloud.isResyncInFlightForTests(), 'resync should be in flight');
+
+    t.mock.timers.tick(2500);
+    const before = h.getHeartbeatCalls();
+    void h.cloud.scheduleCloudResync('focus');
+    await flushAsyncWork(20);
+    assert.equal(
+      h.getHeartbeatCalls(),
+      before + 1,
+      'second resync while in flight must still pulse heartbeat',
+    );
+
+    h.releaseBoardRead();
+    await flushAsyncWork(30);
+  } finally {
+    h.cloud.destroy();
   }
 });
 

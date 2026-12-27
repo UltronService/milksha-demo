@@ -681,7 +681,7 @@
       }, intervalMs);
     }
 
-    function sendRecoveryHeartbeat() {
+    function sendRecoveryHeartbeat(recoveryOpts) {
       if (simulateOffline || authBlocksHeartbeat()) {
         return;
       }
@@ -690,7 +690,9 @@
         return;
       }
       lastRecoveryHeartbeatDebounceMs = now;
-      sendHeartbeat();
+      const afterAuthRefresh =
+        recoveryOpts && recoveryOpts.afterAuthRefresh === true;
+      sendHeartbeat(afterAuthRefresh ? { presenceRecoveryPulse: true } : undefined);
     }
 
     function shouldPulseHeartbeatOnBoardRecovery(reason) {
@@ -712,12 +714,17 @@
       if (pulseOpts && pulseOpts.skipRecoveryHeartbeatPulse === true) {
         return;
       }
-      syncCloudOfflineUi(false);
       sendRecoveryHeartbeat();
     }
 
     function pulseRecoveryHeartbeatAfterAuth(reason, pulseOpts) {
-      sendRecoveryPulseBeforeInFlightGuard(reason, pulseOpts);
+      if (!shouldPulseHeartbeatOnBoardRecovery(reason)) {
+        return;
+      }
+      if (pulseOpts && pulseOpts.skipRecoveryHeartbeatPulse === true) {
+        return;
+      }
+      sendRecoveryHeartbeat({ afterAuthRefresh: true });
     }
 
     function onVisibilityForHeartbeat() {
@@ -1542,10 +1549,11 @@
         return;
       }
       const sendStartedAtMs = nowMs;
+      const presenceRecoveryPulse = opts.presenceRecoveryPulse === true;
       try {
         const ack = pendingAckCommandId || lastAckCommandId || undefined;
         pushBootTimeline('heartbeat_send', { ackCommandId: ack ? String(ack) : '' });
-        await cloudApi.boxHeartbeat({
+        const heartbeatPayload = {
           storeId: storeId,
           deviceId: deviceId,
           appVersion: VERSION,
@@ -1553,7 +1561,11 @@
           pendingUploads: 0,
           simulatedOffline: simulateOffline || cloudOfflineUiVisible,
           ackCommandId: ack,
-        });
+        };
+        if (presenceRecoveryPulse) {
+          heartbeatPayload.simulatedOffline = false;
+        }
+        await cloudApi.boxHeartbeat(heartbeatPayload);
         if (pendingAckCommandId) {
           lastAckCommandId = pendingAckCommandId;
           pendingAckCommandId = '';
@@ -1890,6 +1902,9 @@
       };
       api.isBoardRecoveryInFlightForTests = function () {
         return Boolean(boardRecoveryInFlight);
+      };
+      api.isResyncInFlightForTests = function () {
+        return Boolean(resyncInFlight);
       };
       api.setDocumentVisibilityForTests = function (state) {
         if (root.document) {
