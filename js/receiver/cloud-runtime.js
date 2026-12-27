@@ -681,7 +681,7 @@
       }, intervalMs);
     }
 
-    function sendRecoveryHeartbeat(recoveryOpts) {
+    function sendRecoveryHeartbeat() {
       if (simulateOffline || authBlocksHeartbeat()) {
         return;
       }
@@ -690,9 +690,7 @@
         return;
       }
       lastRecoveryHeartbeatDebounceMs = now;
-      const afterAuthRefresh =
-        recoveryOpts && recoveryOpts.afterAuthRefresh === true;
-      sendHeartbeat(afterAuthRefresh ? { presenceRecoveryPulse: true } : undefined);
+      sendHeartbeat({ presenceRecoveryPulse: true });
     }
 
     function shouldPulseHeartbeatOnBoardRecovery(reason) {
@@ -724,7 +722,7 @@
       if (pulseOpts && pulseOpts.skipRecoveryHeartbeatPulse === true) {
         return;
       }
-      sendRecoveryHeartbeat({ afterAuthRefresh: true });
+      sendRecoveryHeartbeat();
     }
 
     function onVisibilityForHeartbeat() {
