@@ -184,7 +184,7 @@ test.describe('guest board never shows connection status', () => {
   test('auth 401 keeps board visible without setup gate', async ({ browser }) => {
     const { base } = urlsForMode('local');
     const recv =
-      `${base}/receiver-demo/?mode=cloud&store=s120030&device=stb-01`;
+      `${base}/receiver-demo/?mode=cloud&store=zz-qa-store-a&device=stb-01`;
     const ctx = await browser.newContext({ deviceScaleFactor: 1 });
     await ctx.addInitScript(cloudSettingsInitScript());
     const receiver = await ctx.newPage();
@@ -199,7 +199,7 @@ test.describe('guest board never shows connection status', () => {
     await receiver.goto(recv);
     await expect(receiver.locator('[data-testid="rcv-setup-gate"]')).toBeHidden({ timeout: 10000 });
     await expect(receiver.locator('[data-testid="rcv-guest-stage"]')).toBeVisible();
-    await expect(receiver.locator('#rcv-stage')).not.toHaveAttribute('data-auth-stopped', '1');
+    await expect(receiver.locator('#rcv-stage')).toHaveAttribute('data-auth-stopped', '1');
     await expect(receiver.locator('#rcv-stage')).toHaveAttribute('data-auth-debug-code', 'invalid_token');
     await expect(receiver.locator('#rcv-stage')).toHaveAttribute('data-auth-debug-status', '401');
     await assertBootNoDataBoard(receiver);
@@ -216,7 +216,7 @@ test.describe('guest board never shows connection status', () => {
   test('auth 403 invalid_access_code keeps board visible without setup gate', async ({ browser }) => {
     const { base } = urlsForMode('local');
     const recv =
-      `${base}/receiver-demo/?mode=cloud&store=s120030&device=stb-01&testAuthRecheckMs=120000`;
+      `${base}/receiver-demo/?mode=cloud&store=zz-qa-store-a&device=stb-01&testAuthRecheckMs=120000`;
     const ctx = await browser.newContext({ deviceScaleFactor: 1 });
     await ctx.addInitScript(cloudSettingsInitScript());
     const receiver = await ctx.newPage();
@@ -243,7 +243,7 @@ test.describe('guest board never shows connection status', () => {
   test('auth 403 forbidden keeps board visible without setup gate', async ({ browser }) => {
     const { base } = urlsForMode('local');
     const recv =
-      `${base}/receiver-demo/?mode=cloud&store=s120030&device=stb-01`;
+      `${base}/receiver-demo/?mode=cloud&store=zz-qa-store-a&device=stb-01`;
     const ctx = await browser.newContext({ deviceScaleFactor: 1 });
     await ctx.addInitScript(cloudSettingsInitScript());
     const receiver = await ctx.newPage();

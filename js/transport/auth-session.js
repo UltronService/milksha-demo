@@ -377,7 +377,8 @@
       if (status === 401) {
         return;
       }
-      devLoginBlockedUntilMs = Date.now() + devLoginBackoffMs();
+      const delayMs = status === 403 ? devLoginBackoffMs() : reloginBackoffMs();
+      devLoginBlockedUntilMs = Date.now() + delayMs;
     }
 
     async function devLoginOnce() {
@@ -598,6 +599,15 @@
         authStopped = false;
         devLoginAttempts = 0;
         devLoginBlockedUntilMs = 0;
+      },
+      clearAuthStoppedForRetry: function () {
+        authStopped = false;
+      },
+      getDevLoginAttemptsForTests: function () {
+        return devLoginAttempts;
+      },
+      getDevLoginBlockedUntilMs: function () {
+        return devLoginBlockedUntilMs;
       },
       isAuthStopped: function () {
         return authStopped;

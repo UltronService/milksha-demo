@@ -85,7 +85,8 @@ test('save controller and board screenshots', async ({ browser }) => {
   });
 
   await clickControllerDevButton(controller, 'btn-offline');
-  await controller.waitForTimeout(2000);
+  await expect(controller.locator('#online-state')).toContainText('離線', { timeout: 8000 });
+  await controller.waitForTimeout(1500);
   await fillControllerDevField(controller, 'fld-no', '4999');
   await clickControllerDevButton(controller, 'btn-add-ticket');
   await expect(receiver.locator('.rcv-prep .rcv-num', { hasText: '4999' })).toHaveCount(0, {

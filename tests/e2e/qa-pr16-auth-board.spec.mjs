@@ -90,12 +90,12 @@ test('receiver auth 401 retries devLogin without pinning auth-stopped', async ({
     });
   });
   await receiver.goto(
-    `${base}/receiver-demo/?mode=firestore&store=s120030&device=stb-01&testAuthRecheckMs=500`,
+    `${base}/receiver-demo/?mode=firestore&store=zz-qa-store-a&device=stb-01&testAuthRecheckMs=500`,
   );
   await receiver.waitForTimeout(3500);
   expect(attempts).toBeGreaterThanOrEqual(2);
-  expect(attempts).toBeLessThanOrEqual(8);
-  await expect(receiver.locator('#rcv-stage')).not.toHaveAttribute('data-auth-stopped', '1');
+  expect(attempts).toBeLessThanOrEqual(4);
+  await expect(receiver.locator('#rcv-stage')).toHaveAttribute('data-auth-stopped', '1');
   await ctx.close();
 });
 

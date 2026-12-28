@@ -72,6 +72,7 @@ function loadAuthStack(clock, fetchImpl) {
   const storage = {};
   const sandbox = {
     URL,
+    URLSearchParams,
     Promise,
     Error,
     Object,
@@ -109,8 +110,8 @@ function loadAuthStack(clock, fetchImpl) {
   return {
     createAuthSession: sandbox.QMS.Transport.createAuthSession,
     createCloudApi: sandbox.QMS.Transport.createCloudApi,
-    storage,
-    sandbox,
+    storage: storage,
+    sandbox: sandbox,
   };
 }
 
@@ -382,7 +383,7 @@ test('refresh network error then devLogin recovery clears authStopped', async fu
   assert.equal(session.isAuthStopped(), false);
 });
 
-test('refresh 401 leaves authStopped and blocks heartbeat until cleared (regression guard)', async function () {
+test('refresh 401 does not pin session authStopped (regression guard)', async function () {
   const clock = makeFakeClock(Date.UTC(2026, 11, 27, 13, 32, 0));
   let heartbeatPosts = 0;
   const stack = loadAuthStack(
@@ -460,109 +461,98 @@ test('heartbeat after refresh 401 auto re-login and sends heartbeat again', asyn
   let devLoginCalls = 0;
   let refreshCalls = 0;
   let authGeneration = 0;
-  const stack = loadAuthStack(
-    clock,
-    makeFetchRouter([
-      {
-        match: (u) => u.indexOf('/token?') >= 0,
-        respond: async () => {
-          refreshCalls += 1;
+  const fetchImpl = makeFetchRouter([
+    {
+      match: (u) => u.indexOf('/token?') >= 0,
+      respond: async () => {
+        refreshCalls += 1;
+        return {
+          ok: false,
+          status: 401,
+          headers: { get: () => '' },
+          text: async () => JSON.stringify({ error: 'invalid_grant' }),
+        };
+      },
+    },
+    {
+      match: (u) => u.indexOf('devLogin') >= 0,
+      respond: async () => {
+        devLoginCalls += 1;
+        authGeneration += 1;
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => '' },
+          text: async () => JSON.stringify({ customToken: 'ct-' + authGeneration }),
+        };
+      },
+    },
+    {
+      match: (u) => u.indexOf('signInWithCustomToken') >= 0,
+      respond: async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => '' },
+        text: async () =>
+          JSON.stringify({
+            idToken: 'id-live-' + authGeneration,
+            refreshToken: 'ref-live',
+            expiresIn: 3600,
+          }),
+      }),
+    },
+    {
+      match: (u) => u.indexOf('boxHeartbeat') >= 0,
+      respond: async () => {
+        heartbeatPosts += 1;
+        if (heartbeatPosts === 1) {
           return {
             ok: false,
             status: 401,
             headers: { get: () => '' },
-            text: async () => JSON.stringify({ error: 'invalid_grant' }),
+            text: async () => JSON.stringify({ code: 'invalid_token' }),
           };
-        },
-      },
-      {
-        match: (u) => u.indexOf('devLogin') >= 0,
-        respond: async () => {
-          devLoginCalls += 1;
-          authGeneration += 1;
-          return {
-            ok: true,
-            status: 200,
-            headers: { get: () => '' },
-            text: async () => JSON.stringify({ customToken: 'ct-' + authGeneration }),
-          };
-        },
-      },
-      {
-        match: (u) => u.indexOf('signInWithCustomToken') >= 0,
-        respond: async () => ({
+        }
+        return {
           ok: true,
           status: 200,
           headers: { get: () => '' },
-          text: async () =>
-            JSON.stringify({
-              idToken: 'id-live-' + authGeneration,
-              refreshToken: 'ref-live',
-              expiresIn: 3600,
-            }),
-        }),
+          text: async () => JSON.stringify({ ok: true }),
+        };
       },
-      {
-        match: (u) => u.indexOf('boxHeartbeat') >= 0,
-        respond: async () => {
-          heartbeatPosts += 1;
-          if (heartbeatPosts === 1) {
-            return {
-              ok: false,
-              status: 401,
-              headers: { get: () => '' },
-              text: async () => JSON.stringify({ code: 'invalid_token' }),
-            };
-          }
-          return {
-            ok: true,
-            status: 200,
-            headers: { get: () => '' },
-            text: async () => JSON.stringify({ ok: true }),
-          };
-        },
-      },
-    ]),
-  );
-  seedStaleButFreshLocalSession(stack.storage, 'zz-qa-store-a', clock.now(), 'k');
-  const session = stack.createAuthSession(
-    {
-      functionsBaseUrl: 'http://127.0.0.1:8787/fn/',
-      identityToolkitBaseUrl: 'http://127.0.0.1/identity/v1',
-      secureTokenBaseUrl: 'http://127.0.0.1/securetoken/v1',
-      apiKey: 'k',
     },
-    { storeId: 'zz-qa-store-a', role: 'device', deviceId: 'stb-01' },
-  );
-  const api = stack.createCloudApi(
-    { functionsBaseUrl: 'http://127.0.0.1:8787/fn/' },
-    session,
-  );
+  ]);
 
-  const scheduled = [];
-  const authHandler = createBootStyleAuthHandler({
+  const boot = bootCloudBootHarness({
     clock,
-    session,
-    scheduled,
-    onAuthOk: function () {
-      if (runtimeRef.cloud && runtimeRef.cloud.sendHeartbeat) {
-        runtimeRef.cloud.sendHeartbeat();
-      }
+    fetchImpl: fetchImpl,
+    storeId: 'zz-qa-store-a',
+    seedStorage: function (storage) {
+      seedStaleButFreshLocalSession(storage, 'zz-qa-store-a', clock.now(), 'k');
     },
   });
+  const api = boot.sandbox.QMS.Transport.createCloudApi(
+    { functionsBaseUrl: 'http://127.0.0.1:8787/fn/' },
+    boot.session,
+  );
+  if (boot.sandbox.__forceReceiverAuthRecheck) {
+    boot.sandbox.__forceReceiverAuthRecheck({ clearSession: false });
+  }
+  await flushPromises();
 
-  const runtimeRef = { cloud: null };
-  runtimeRef.cloud = bootRuntimeWithAuth(clock, session, api, authHandler.handleAuthFailure).cloud;
+  const runtimeRef = {
+    cloud: bootRuntimeWithAuth(clock, boot.session, api, boot.handleAuthFailure).cloud,
+  };
   runtimeRef.cloud.start();
 
   await runtimeRef.cloud.sendHeartbeat();
   assert.equal(heartbeatPosts, 1);
-  await authHandler.finishPendingRelogin();
-  clock.advance(0);
+  clock.advance(boot.lastReloginWaitMs());
+  await flushPromises();
   await runtimeRef.cloud.sendHeartbeat();
   assert.ok(heartbeatPosts >= 2, 'expected successful heartbeat after re-login');
   assert.ok(devLoginCalls >= 1);
-  assert.equal(session.isAuthStopped(), false);
+  assert.equal(boot.session.isAuthStopped(), false);
   assert.ok(refreshCalls >= 1);
 });
 
@@ -586,139 +576,259 @@ test('re-login failures use backoff capped at 2 minutes', function () {
   }
 });
 
-test('auth recovery does not schedule sub-second tight loops', async function () {
+test('cloud-boot schedules capped relogin backoff from real handleAuthFailure', async function () {
   const clock = makeFakeClock(Date.UTC(2026, 11, 27, 13, 32, 0));
   let devLoginCalls = 0;
-  const stack = loadAuthStack(
-    clock,
-    makeFetchRouter([
-      {
-        match: (u) => u.indexOf('devLogin') >= 0,
-        respond: async () => {
-          devLoginCalls += 1;
-          return {
-            ok: false,
-            status: 503,
-            headers: { get: () => '' },
-            text: async () => JSON.stringify({ code: 'upstream' }),
-          };
-        },
+  const fetchImpl = makeFetchRouter([
+    {
+      match: (u) => u.indexOf('devLogin') >= 0,
+      respond: async () => {
+        devLoginCalls += 1;
+        return {
+          ok: false,
+          status: 503,
+          headers: { get: () => '' },
+          text: async () => JSON.stringify({ code: 'upstream' }),
+        };
       },
-    ]),
-  );
-  const session = stack.createAuthSession(
-    { functionsBaseUrl: 'http://127.0.0.1:8787/fn/', apiKey: 'k' },
-    { storeId: 'zz-qa-store-a', role: 'device', deviceId: 'stb-01' },
-  );
-  const waitMsLog = [];
-  const authHandler = createBootStyleAuthHandler({
+    },
+  ]);
+  const boot = bootCloudBootHarness({
     clock,
-    session,
-    scheduled: waitMsLog,
-    onAuthOk: function () {},
+    fetchImpl,
+    storeId: 'zz-qa-store-a',
   });
-  for (let i = 0; i < 4; i += 1) {
-    await authHandler.runRecoveryCycle();
-    clock.advance(3000);
+  try {
+    await boot.runEnsureIdToken();
+  } catch (e) {
+    /* expected */
   }
+  await flushPromises();
+  const attemptsBeforeSchedule = boot.session.getDevLoginAttemptsForTests();
+  assert.ok(attemptsBeforeSchedule >= 1);
+  const err503 = new Error('devLogin failed 503');
+  err503.status = 503;
+  boot.handleAuthFailure(err503);
+  assert.equal(boot.isAuthHalted(), true);
+  assert.ok(boot.lastReloginWaitMs() >= 1000);
+  assert.ok(boot.lastReloginWaitMs() <= REL_LOGIN_CAP_MS);
+  assert.equal(boot.hasReloginTimer(), true);
+  assert.equal(boot.session.getDevLoginAttemptsForTests(), attemptsBeforeSchedule);
+  clock.advance(boot.lastReloginWaitMs());
+  await flushPromises();
   assert.ok(devLoginCalls >= 2);
-  for (let j = 0; j < waitMsLog.length; j += 1) {
-    assert.ok(waitMsLog[j] >= 1000, 'wait ' + waitMsLog[j] + 'ms too small');
-  }
 });
 
-/** Minimal cloud-boot auth recovery harness for unit tests. */
-function createBootStyleAuthHandler(opts) {
-  const clock = opts.clock;
-  const session = opts.session;
-  const scheduled = opts.scheduled;
-  const onAuthOk = opts.onAuthOk || function () {};
-  let auth401Retried = false;
-  let recoveryTimer = null;
-  let ensureChain = Promise.resolve();
+test('cloud-boot limits rapid devLogin retries while backoff timer pending', async function () {
+  const clock = makeFakeClock(Date.UTC(2026, 11, 27, 13, 32, 0));
+  let devLoginCalls = 0;
+  const fetchImpl = makeFetchRouter([
+    {
+      match: (u) => u.indexOf('devLogin') >= 0,
+      respond: async () => {
+        devLoginCalls += 1;
+        return {
+          ok: false,
+          status: 401,
+          headers: { get: () => '' },
+          text: async () => JSON.stringify({ code: 'invalid_token' }),
+        };
+      },
+    },
+  ]);
+  const boot = bootCloudBootHarness({
+    clock,
+    fetchImpl,
+    storeId: 'zz-qa-store-a',
+  });
+  boot.runEnsureIdToken();
+  await flushPromises();
+  boot.handleAuthFailure({ status: 401, message: 'login expired' });
+  await flushPromises();
+  clock.advance(0);
+  await flushPromises();
+  const callsAfterHalt = devLoginCalls;
+  assert.equal(boot.isAuthHalted(), true);
+  boot.runEnsureIdToken(false);
+  await flushPromises();
+  assert.equal(devLoginCalls, callsAfterHalt);
+  clock.advance(500);
+  boot.runEnsureIdToken(false);
+  await flushPromises();
+  assert.equal(devLoginCalls, callsAfterHalt);
+});
 
-  function scheduleRelogin(opts) {
-    const options = opts && typeof opts === 'object' ? opts : {};
-    if (recoveryTimer) {
-      clock.clearTimeout(recoveryTimer);
-    }
-    let wait = 0;
-    if (!options.immediate) {
-      wait = session.getReloginBackoffDelayMs ? session.getReloginBackoffDelayMs() : 2000;
-      wait = Math.min(REL_LOGIN_CAP_MS, Math.max(1000, wait));
-    }
-    if (!options.immediate) {
-      scheduled.push(wait);
-    }
-    recoveryTimer = clock.setTimeout(function () {
-      recoveryTimer = null;
-      runEnsure(true);
-    }, wait);
-  }
-
-  function runEnsure() {
-    ensureChain = ensureChain.then(async function () {
-      try {
-        if (session.prepareScheduledAuthRecheck) {
-          session.prepareScheduledAuthRecheck();
-        }
-        if (session.clearStored) {
-          session.clearStored();
-        }
-        await session.ensureIdToken();
-        auth401Retried = false;
-        onAuthOk();
-      } catch (err) {
-        handleAuthFailure(err);
-      }
+async function flushPromises() {
+  for (let i = 0; i < 20; i += 1) {
+    await new Promise(function (resolve) {
+      setImmediate(resolve);
     });
-    return ensureChain;
+  }
+}
+
+function bootCloudBootHarness(opts) {
+  const clock = opts.clock;
+  const storeId = opts.storeId || 'zz-qa-store-a';
+  const stageEl = {
+    id: 'rcv-stage',
+    attrs: {},
+    hidden: false,
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+    },
+    getAttribute(k) {
+      return this.attrs[k] ?? null;
+    },
+    removeAttribute(k) {
+      delete this.attrs[k];
+    },
+  };
+  const sandbox = {
+    URL,
+    URLSearchParams,
+    Promise,
+    Error,
+    Object,
+    Math,
+    JSON,
+    encodeURIComponent,
+    Number,
+    String,
+    Date: clock.Date,
+    setTimeout: clock.setTimeout.bind(clock),
+    clearTimeout: clock.clearTimeout.bind(clock),
+    setInterval: function () {
+      return 1;
+    },
+    clearInterval: function () {},
+    console: { warn: function () {} },
+    localStorage: {
+      _data: {},
+      getItem(k) {
+        return this._data[k] ?? null;
+      },
+      setItem(k, v) {
+        this._data[k] = String(v);
+      },
+      removeItem(k) {
+        delete this._data[k];
+      },
+      key() {
+        return null;
+      },
+    },
+    location: {
+      hostname: '127.0.0.1',
+      protocol: 'http:',
+      search:
+        '?mode=cloud&store=' +
+        encodeURIComponent(storeId) +
+        '&device=stb-01&testAuthRecheckMs=500',
+    },
+    document: {
+      readyState: 'complete',
+      getElementById(id) {
+        if (id === 'rcv-stage') {
+          return stageEl;
+        }
+        if (id === 'rcv-setup-gate') {
+          return { hidden: true, set hidden(v) {} };
+        }
+        if (id === 'rcv-cloud-status') {
+          return { textContent: '' };
+        }
+        return null;
+      },
+      getElementsByTagName: function () {
+        return [];
+      },
+      addEventListener: function () {},
+    },
+    fetch: opts.fetchImpl,
+    receiverDemo: {},
+    MILKSHA_FIREBASE_CONFIG: {
+      projectId: 'zz-qa-project',
+      functionsBaseUrl: 'http://127.0.0.1:8787/fn/',
+      apiKey: 'k',
+      identityToolkitBaseUrl: 'http://127.0.0.1/identity/v1',
+      secureTokenBaseUrl: 'http://127.0.0.1/securetoken/v1',
+      defaultCloudMode: true,
+    },
+    globalThis: {},
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const files = [
+    'js/transport/cloud-settings.js',
+    'js/transport/config-resolve.js',
+    'js/transport/auth-session.js',
+    'js/transport/cloud-api.js',
+    'js/transport/create-transport.js',
+  ];
+  for (let i = 0; i < files.length; i += 1) {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, files[i]), 'utf8'), sandbox);
   }
 
-  function handleAuthFailure(err) {
-    const status = err && err.status ? Number(err.status) : 0;
-    const sessionStopped = session.isAuthStopped();
-    if (sessionStopped) {
-      scheduleRelogin({ immediate: true });
-      return;
-    }
-    if (status === 401) {
-      if (!auth401Retried) {
-        auth401Retried = true;
-        if (session.clearStored) {
-          session.clearStored();
-        }
-        if (session.prepareScheduledAuthRecheck) {
-          session.prepareScheduledAuthRecheck();
-        }
-        scheduleRelogin({ immediate: true });
-        return;
-      }
-      scheduleRelogin({});
-      return;
-    }
-    if (status === 429 || (status >= 500 && status < 600)) {
-      scheduleRelogin({});
-    }
+  if (opts.seedStorage) {
+    opts.seedStorage(sandbox.localStorage);
   }
+
+  let wiredSession = null;
+  let wiredApi = null;
+  sandbox.QMS.Transport.createTransport = function () {
+    const session = sandbox.QMS.Transport.createAuthSession(sandbox.MILKSHA_FIREBASE_CONFIG, {
+      storeId: storeId,
+      role: 'device',
+      deviceId: 'stb-01',
+    });
+    const api = sandbox.QMS.Transport.createCloudApi(sandbox.MILKSHA_FIREBASE_CONFIG, session);
+    wiredSession = session;
+    wiredApi = api;
+    return {
+      session: session,
+      cloudApi: api,
+      readBoard: async function () {
+        return null;
+      },
+      readDevice: async function () {
+        return null;
+      },
+    };
+  };
+  sandbox.QMS.Receiver = {
+    bootReceiverCloud: function () {
+      return {
+        start: function () {},
+        scheduleCloudResync: function () {
+          return Promise.resolve();
+        },
+      };
+    },
+  };
+
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'js/receiver/cloud-boot.js'), 'utf8'), sandbox);
 
   return {
-    handleAuthFailure: handleAuthFailure,
-    triggerFailure: async function (err) {
-      handleAuthFailure(err);
+    sandbox: sandbox,
+    session: wiredSession,
+    handleAuthFailure: function (err) {
+      return sandbox.__receiverHandleAuthFailureForTests(err);
     },
-    runRecoveryCycle: async function () {
-      try {
-        await session.ensureIdToken();
-      } catch (err) {
-        handleAuthFailure(err);
+    runEnsureIdToken: function (forceRetry) {
+      if (forceRetry === false) {
+        return sandbox.__receiverEnsureIdTokenNoForceForTests();
       }
-      clock.flushTimers();
-      return ensureChain;
+      return sandbox.__receiverEnsureIdTokenForTests();
     },
-    finishPendingRelogin: function () {
-      clock.flushTimers();
-      return ensureChain;
+    isAuthHalted: function () {
+      return sandbox.__receiverIsAuthHaltedForTests();
+    },
+    lastReloginWaitMs: function () {
+      return sandbox.__receiverLastReloginWaitMsForTests();
+    },
+    hasReloginTimer: function () {
+      return sandbox.__receiverHasReloginTimerForTests();
     },
   };
 }
