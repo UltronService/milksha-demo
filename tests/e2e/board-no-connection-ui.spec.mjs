@@ -199,7 +199,7 @@ test.describe('guest board never shows connection status', () => {
     await receiver.goto(recv);
     await expect(receiver.locator('[data-testid="rcv-setup-gate"]')).toBeHidden({ timeout: 10000 });
     await expect(receiver.locator('[data-testid="rcv-guest-stage"]')).toBeVisible();
-    await expect(receiver.locator('#rcv-stage')).toHaveAttribute('data-auth-stopped', '1');
+    await expect(receiver.locator('#rcv-stage')).not.toHaveAttribute('data-auth-stopped', '1');
     await expect(receiver.locator('#rcv-stage')).toHaveAttribute('data-auth-debug-code', 'invalid_token');
     await expect(receiver.locator('#rcv-stage')).toHaveAttribute('data-auth-debug-status', '401');
     await assertBootNoDataBoard(receiver);

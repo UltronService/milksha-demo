@@ -75,7 +75,7 @@ test('receiver devLogin body has no accessCode field', async ({ browser }) => {
   await ctx.close();
 });
 
-test('receiver auth 401 retries once then stops', async ({ browser }) => {
+test('receiver auth 401 retries devLogin without pinning auth-stopped', async ({ browser }) => {
   const { base } = urlsForMode('firestore');
   const ctx = await browser.newContext();
   await ctx.addInitScript(cloudSettingsInitScript());
@@ -89,11 +89,13 @@ test('receiver auth 401 retries once then stops', async ({ browser }) => {
       body: JSON.stringify({ code: 'invalid_token', message: 'expired' }),
     });
   });
-  await receiver.goto(`${base}/receiver-demo/?mode=firestore&store=s120030&device=stb-01`);
-  await receiver.waitForTimeout(2000);
-  expect(attempts).toBeGreaterThanOrEqual(1);
-  expect(attempts).toBeLessThanOrEqual(2);
-  await expect(receiver.locator('#rcv-stage')).toHaveAttribute('data-auth-stopped', '1');
+  await receiver.goto(
+    `${base}/receiver-demo/?mode=firestore&store=s120030&device=stb-01&testAuthRecheckMs=500`,
+  );
+  await receiver.waitForTimeout(3500);
+  expect(attempts).toBeGreaterThanOrEqual(2);
+  expect(attempts).toBeLessThanOrEqual(8);
+  await expect(receiver.locator('#rcv-stage')).not.toHaveAttribute('data-auth-stopped', '1');
   await ctx.close();
 });
 
