@@ -340,6 +340,16 @@
       return Math.min(cap, base * Math.pow(2, Math.min(attempt - 1, 8)));
     }
 
+    function reloginBackoffMs(attemptOverride) {
+      const attempt =
+        Number.isFinite(attemptOverride) && attemptOverride > 0
+          ? Math.floor(attemptOverride)
+          : Math.max(1, devLoginAttempts);
+      const base = 2000;
+      const cap = 2 * 60 * 1000;
+      return Math.min(cap, base * Math.pow(2, Math.min(attempt - 1, 6)));
+    }
+
     function markUploadHaltedFrom403(err) {
       const status = err && err.status ? Number(err.status) : 0;
       if (status !== 403) {
@@ -501,7 +511,8 @@
       }
       if (!res.ok) {
         if (res.status === 401) {
-          authStopped = true;
+          clearStored();
+          authStopped = false;
         }
         throw authHttpError(res, json, 'token refresh failed ' + res.status);
       }
@@ -538,7 +549,10 @@
           return await refreshIdToken();
         } catch (e) {
           if (e && Number(e.status) === 401) {
-            throw e;
+            clearStored();
+            authStopped = false;
+          } else {
+            /* fall through to devLogin on transient refresh errors */
           }
         }
       }
@@ -602,6 +616,9 @@
         accessDenied403 = false;
       },
       markUploadHaltedFrom403: markUploadHaltedFrom403,
+      getReloginBackoffDelayMs: function (attemptOverride) {
+        return reloginBackoffMs(attemptOverride);
+      },
     };
   }
 

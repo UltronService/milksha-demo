@@ -412,6 +412,8 @@
       };
     }
 
+    const AUTH_RELOGIN_CAP_MS = 2 * 60 * 1000;
+
     function scheduleSlowAuthRecheck(delayMs) {
       if (slowRecheckTimer) {
         root.clearTimeout(slowRecheckTimer);
@@ -431,6 +433,37 @@
         if (transport.session && transport.session.clearUploadHalt) {
           transport.session.clearUploadHalt();
         }
+        runEnsureIdToken(true);
+      }, waitMs);
+    }
+
+    function scheduleAuthReLoginRecovery(opts) {
+      const options = opts && typeof opts === 'object' ? opts : {};
+      if (slowRecheckTimer) {
+        root.clearTimeout(slowRecheckTimer);
+        slowRecheckTimer = null;
+      }
+      authHalted = false;
+      auth401Retried = false;
+      if (transport.session && transport.session.clearStored) {
+        transport.session.clearStored();
+      }
+      if (transport.session && transport.session.prepareScheduledAuthRecheck) {
+        transport.session.prepareScheduledAuthRecheck();
+      } else if (transport.session && transport.session.resetAuthRetryState) {
+        transport.session.resetAuthRetryState();
+      }
+      let waitMs = 0;
+      if (!options.immediate) {
+        if (transport.session && transport.session.getReloginBackoffDelayMs) {
+          waitMs = transport.session.getReloginBackoffDelayMs();
+        } else {
+          waitMs = 2000;
+        }
+        waitMs = Math.min(AUTH_RELOGIN_CAP_MS, Math.max(1000, waitMs));
+      }
+      slowRecheckTimer = root.setTimeout(function () {
+        slowRecheckTimer = null;
         runEnsureIdToken(true);
       }, waitMs);
     }
@@ -466,23 +499,25 @@
         return;
       }
       if (sessionStopped) {
-        authHalted = true;
-        setAuthStopped();
-        pendingRecheckDelayMs = slowRecheckMs;
-        scheduleSlowAuthRecheck(slowRecheckMs);
+        scheduleAuthReLoginRecovery({ immediate: true });
         return;
       }
       if (status === 401) {
         if (!auth401Retried && transport.session && transport.session.clearStored) {
           auth401Retried = true;
           transport.session.clearStored();
+          if (transport.session.prepareScheduledAuthRecheck) {
+            transport.session.prepareScheduledAuthRecheck();
+          }
           root.setTimeout(runEnsureIdToken, 0);
           return;
         }
-        authHalted = true;
-        setAuthStopped();
-        pendingRecheckDelayMs = slowRecheckMs;
-        scheduleSlowAuthRecheck(slowRecheckMs);
+        scheduleAuthReLoginRecovery({});
+        return;
+      }
+      if (status === 429 || (status >= 500 && status < 600)) {
+        scheduleAuthReLoginRecovery({});
+        return;
       }
     }
 
