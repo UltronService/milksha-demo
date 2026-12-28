@@ -658,6 +658,151 @@ test('cloud-boot limits rapid devLogin retries while backoff timer pending', asy
   assert.equal(devLoginCalls, callsAfterHalt);
 });
 
+test('cloud-boot relogin wait escalates toward 2 minute cap on repeated failures', async function () {
+  const clock = makeFakeClock(Date.UTC(2026, 11, 27, 13, 32, 0));
+  const fetchImpl = makeFetchRouter([
+    {
+      match: (u) => u.indexOf('devLogin') >= 0,
+      respond: async () => ({
+        ok: false,
+        status: 503,
+        headers: { get: () => '' },
+        text: async () => JSON.stringify({ code: 'upstream' }),
+      }),
+    },
+  ]);
+  const boot = bootCloudBootHarness({
+    clock,
+    fetchImpl,
+    storeId: 'zz-qa-store-a',
+  });
+  boot.runEnsureIdToken();
+  await flushPromises();
+  const waitFirst = boot.lastReloginWaitMs();
+  assert.ok(waitFirst >= 2000);
+  assert.ok(waitFirst <= REL_LOGIN_CAP_MS);
+  assert.equal(boot.hasReloginTimer(), true);
+  clock.advance(waitFirst);
+  await flushPromises();
+  const waitSecond = boot.lastReloginWaitMs();
+  assert.ok(waitSecond >= waitFirst);
+  assert.ok(waitSecond <= REL_LOGIN_CAP_MS);
+  assert.ok(boot.session.getDevLoginAttemptsForTests() >= 2);
+});
+
+test('cloud-boot keeps stored credentials on 503 and 429 schedule paths', async function () {
+  const clock = makeFakeClock(Date.UTC(2026, 11, 27, 13, 32, 0));
+  const storeId = 'zz-qa-store-a';
+  const key = authStorageKey(storeId, 'stb-01', 'k');
+  const fetch503 = makeFetchRouter([
+    {
+      match: (u) => u.indexOf('devLogin') >= 0,
+      respond: async () => ({
+        ok: false,
+        status: 503,
+        headers: { get: () => '' },
+        text: async () => JSON.stringify({ code: 'upstream' }),
+      }),
+    },
+  ]);
+  const boot503 = bootCloudBootHarness({
+    clock,
+    fetchImpl: fetch503,
+    storeId,
+    seedStorage: function (ls) {
+      ls.setItem(
+        key,
+        JSON.stringify({
+          idToken: 'keep-me',
+          refreshToken: 'keep-refresh',
+          expiresAtMs: clock.now() - 1000,
+        }),
+      );
+    },
+  });
+  boot503.runEnsureIdToken();
+  await flushPromises();
+  assert.ok(boot503.sandbox.localStorage.getItem(key));
+  const parsed = JSON.parse(boot503.sandbox.localStorage.getItem(key));
+  assert.equal(parsed.refreshToken, 'keep-refresh');
+
+  const fetch429 = makeFetchRouter([
+    {
+      match: (u) => u.indexOf('devLogin') >= 0,
+      respond: async () => ({
+        ok: false,
+        status: 429,
+        headers: { get: () => '' },
+        text: async () => JSON.stringify({ code: 'rate_limited' }),
+      }),
+    },
+  ]);
+  const boot429 = bootCloudBootHarness({
+    clock,
+    fetchImpl: fetch429,
+    storeId,
+    seedStorage: function (ls) {
+      ls.setItem(
+        key,
+        JSON.stringify({
+          idToken: 'keep-me-429',
+          refreshToken: 'keep-refresh-429',
+          expiresAtMs: clock.now() - 1000,
+        }),
+      );
+    },
+  });
+  boot429.handleAuthFailure({ status: 429, message: 'rate limited' });
+  assert.ok(boot429.sandbox.localStorage.getItem(key));
+});
+
+test('cloud-boot schedules recovery after devLogin network error', async function () {
+  const clock = makeFakeClock(Date.UTC(2026, 11, 27, 13, 32, 0));
+  let devLoginCalls = 0;
+  const fetchImpl = makeFetchRouter([
+    {
+      match: (u) => u.indexOf('devLogin') >= 0,
+      respond: async () => {
+        devLoginCalls += 1;
+        throw new Error('network_down');
+      },
+    },
+  ]);
+  const boot = bootCloudBootHarness({
+    clock,
+    fetchImpl,
+    storeId: 'zz-qa-store-a',
+  });
+  boot.runEnsureIdToken();
+  await flushPromises();
+  assert.equal(boot.isAuthHalted(), true);
+  assert.equal(boot.hasReloginTimer(), true);
+  assert.ok(boot.lastReloginWaitMs() >= 1000);
+  assert.ok(devLoginCalls >= 1);
+  clock.advance(boot.lastReloginWaitMs());
+  await flushPromises();
+  assert.ok(devLoginCalls >= 2);
+});
+
+test('re-login backoff delays increase by attempt up to 2 minute cap', function () {
+  const clock = makeFakeClock(Date.UTC(2026, 11, 27, 13, 32, 0));
+  const stack = loadAuthStack(clock, async () => ({
+    ok: false,
+    status: 500,
+    headers: { get: () => '' },
+    text: async () => '',
+  }));
+  const session = stack.createAuthSession(
+    { functionsBaseUrl: 'http://127.0.0.1:8787/fn/', apiKey: 'k' },
+    { storeId: 'zz-qa-store-a', role: 'device', deviceId: 'stb-01' },
+  );
+  const d2 = session.getReloginBackoffDelayMs(2);
+  const d5 = session.getReloginBackoffDelayMs(5);
+  const d12 = session.getReloginBackoffDelayMs(12);
+  assert.ok(d5 > d2);
+  assert.equal(d12, REL_LOGIN_CAP_MS);
+});
+
 async function flushPromises() {
   for (let i = 0; i < 20; i += 1) {
     await new Promise(function (resolve) {

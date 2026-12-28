@@ -384,44 +384,55 @@
     async function devLoginOnce() {
       return withDevLoginPeerLock(config, creds, async function () {
         throwIfAuthStopped();
-        const loginUrl = functionsUrl('devLogin');
-        assertSecureTargetUrl(loginUrl);
-        const body = {
-          storeId: creds.storeId,
-          role: creds.role,
-          deviceId: creds.deviceId || 'controller-web',
-        };
-        const res = await fetch(loginUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        const text = await res.text();
-        let json = null;
         try {
-          json = text ? JSON.parse(text) : null;
-        } catch (e) {
-          json = null;
-        }
-        if (!res.ok) {
-          devLoginAttempts += 1;
-          noteDevLoginFailure(res.status);
-          if (res.status === 401 && devLoginAttempts >= 2) {
-            authStopped = true;
+          const loginUrl = functionsUrl('devLogin');
+          assertSecureTargetUrl(loginUrl);
+          const body = {
+            storeId: creds.storeId,
+            role: creds.role,
+            deviceId: creds.deviceId || 'controller-web',
+          };
+          const res = await fetch(loginUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          const text = await res.text();
+          let json = null;
+          try {
+            json = text ? JSON.parse(text) : null;
+          } catch (e) {
+            json = null;
           }
-          throw authHttpError(res, json, 'devLogin failed ' + res.status);
-        }
-        devLoginAttempts = 0;
-        authStopped = false;
-        accessDenied403 = false;
-        captureBootServerTimeFromResponse(res);
-        if (!json || !json.customToken) {
-          const err = new Error('devLogin missing customToken');
-          err.status = res.status || 500;
-          err.response = json || { code: 'invalid_response', message: 'devLogin missing customToken' };
+          if (!res.ok) {
+            devLoginAttempts += 1;
+            noteDevLoginFailure(res.status);
+            if (res.status === 401 && devLoginAttempts >= 2) {
+              authStopped = true;
+            }
+            throw authHttpError(res, json, 'devLogin failed ' + res.status);
+          }
+          devLoginAttempts = 0;
+          authStopped = false;
+          accessDenied403 = false;
+          captureBootServerTimeFromResponse(res);
+          if (!json || !json.customToken) {
+            const err = new Error('devLogin missing customToken');
+            err.status = res.status || 500;
+            err.response = json || { code: 'invalid_response', message: 'devLogin missing customToken' };
+            throw err;
+          }
+          return json.customToken;
+        } catch (e) {
+          if (e && Number(e.status) > 0) {
+            throw e;
+          }
+          devLoginAttempts += 1;
+          noteDevLoginFailure(0);
+          const err = e instanceof Error ? e : new Error(String(e));
+          err.status = 0;
           throw err;
         }
-        return json.customToken;
       });
     }
 

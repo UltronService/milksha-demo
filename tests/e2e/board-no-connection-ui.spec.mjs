@@ -2,7 +2,17 @@ import { test, expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clickControllerDevButton, connectController, ensureCloudRunning, fillControllerDevField, resetCloudState, selectControllerDevField, urlsForMode } from './harness.mjs';
+import {
+  clickControllerDevButton,
+  connectController,
+  ensureCloudRunning,
+  E2E_CLOUD_STORE_ID,
+  fillControllerDevField,
+  PORT_SITE,
+  resetCloudState,
+  selectControllerDevField,
+  urlsForMode,
+} from './harness.mjs';
 import { e2eArtifactsDir } from './artifact-dir.mjs';
 
 const ART = e2eArtifactsDir();
@@ -80,9 +90,13 @@ test.describe('guest board never shows connection status', () => {
   test('offline boot with empty cache does not show empty hint', async ({ browser }) => {
     await ensureCloudRunning();
     await resetCloudState({ seedDevice: true });
-    const { recv } = urlsForMode('firestore');
+    const { base } = urlsForMode('firestore');
+    const gw = `127.0.0.1:${PORT_SITE}`;
+    const recv =
+      `${base}/receiver-demo/?mode=firestore&store=${E2E_CLOUD_STORE_ID}&device=stb-01` +
+      `&gateway=${gw}&emulatorPrefix=__emulator&key=fake-api-key-for-emulator&project=milksha-qms-dev`;
     const ctx = await browser.newContext({ deviceScaleFactor: 1 });
-    await ctx.addInitScript(() => {
+    await ctx.addInitScript((storeId) => {
       try {
         localStorage.clear();
         sessionStorage.clear();
@@ -105,7 +119,7 @@ test.describe('guest board never shows connection status', () => {
         );
         const updatedAt = new Date().toISOString();
         localStorage.setItem(
-          'milksha:receiver-cache:s120030',
+          'milksha:receiver-cache:' + storeId,
           JSON.stringify({
             seq: 1,
             numberContent: [],
@@ -116,7 +130,7 @@ test.describe('guest board never shows connection status', () => {
       } catch {
         /* ignore */
       }
-    });
+    }, E2E_CLOUD_STORE_ID);
     const receiver = await ctx.newPage();
     await receiver.setViewportSize(VIEW);
     await receiver.route('**/readBoard', async (route) => {
@@ -124,13 +138,13 @@ test.describe('guest board never shows connection status', () => {
     });
     await receiver.goto(recv);
     await receiver.waitForTimeout(2500);
-    await assertBootNoDataBoard(receiver);
+    await assertBootNoDataBoard(receiver, { storeLabel: QA_E2E_STORE_LABEL });
     await ctx.close();
   });
 
   test('boot before first board data: headers only, no empty hint', async ({ browser }) => {
     const { base } = urlsForMode('local');
-    const bootUrl = `${base}/receiver-demo/?store=s120030&device=stb-01`;
+    const bootUrl = `${base}/receiver-demo/?store=${E2E_CLOUD_STORE_ID}&device=stb-01`;
     const ctx = await browser.newContext({ deviceScaleFactor: 1 });
     await ctx.addInitScript(() => {
       try {
@@ -143,7 +157,7 @@ test.describe('guest board never shows connection status', () => {
     const receiver = await ctx.newPage();
     await receiver.setViewportSize(VIEW);
     await receiver.goto(bootUrl);
-    await assertBootNoDataBoard(receiver);
+    await assertBootNoDataBoard(receiver, { storeLabel: QA_E2E_STORE_LABEL });
     await assertGuestBoardHasNoConnectionUi(receiver);
     mkdirSync(COMMITTED_DIR, { recursive: true });
     const committedPath = join(COMMITTED_DIR, 'board-boot-no-data-1920.png');

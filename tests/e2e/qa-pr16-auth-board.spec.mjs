@@ -49,7 +49,7 @@ test('malformed cfg hash is removed from url', async ({ browser }) => {
   const { base } = urlsForMode('cloud');
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  await page.goto(`${base}/receiver-demo/?mode=cloud&store=s120030#cfg=%%%bad%%%`);
+  await page.goto(`${base}/receiver-demo/?mode=cloud&store=zz-qa-store-a#cfg=%%%bad%%%`);
   await page.waitForTimeout(300);
   expect(page.url()).not.toMatch(/cfg=/);
   await ctx.close();
@@ -67,7 +67,7 @@ test('receiver devLogin body has no accessCode field', async ({ browser }) => {
     await route.continue();
   });
   await receiver.goto(
-    `${base}/receiver-demo/?mode=firestore&store=s120030&device=stb-01&code=evil-code`,
+    `${base}/receiver-demo/?mode=firestore&store=zz-qa-store-a&device=stb-01&code=evil-code`,
   );
   await receiver.waitForTimeout(1500);
   expect(devLoginBodies.length).toBeGreaterThan(0);
@@ -114,7 +114,7 @@ test('receiver auth 403 does not retry devLogin', async ({ browser }) => {
     });
   });
   await receiver.goto(
-    `${base}/receiver-demo/?mode=firestore&store=s120030&device=stb-01&testAuthRecheckMs=120000`,
+    `${base}/receiver-demo/?mode=firestore&store=zz-qa-store-a&device=stb-01&testAuthRecheckMs=120000`,
   );
   await receiver.waitForTimeout(2000);
   expect(attempts).toBeLessThanOrEqual(2);
@@ -137,7 +137,7 @@ async function seedPendingReload(issuedAtOrOpts, id) {
     id = issuedAtOrOpts.id || id;
   }
   const body = {
-    storeId: 's120030',
+    storeId: 'zz-qa-store-a',
     deviceId: 'stb-01',
     id: id || `cmd-${String(issuedAt)}`,
     type: 'reload',
@@ -280,7 +280,7 @@ test('receiver skips stale pending reload when localStorage cleared', async ({ b
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
   const { recv, base } = urlsForMode('firestore');
   const deviceUrl =
-    `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/s120030/devices/stb-01`;
+    `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/zz-qa-store-a/devices/stb-01`;
   const ctx = await browser.newContext();
   await ctx.addInitScript(() => {
     try {
@@ -355,7 +355,7 @@ test('receiver reloads once when fake cloud never clears pendingCommand', async 
   });
   const { recv, base } = urlsForMode('firestore');
   const deviceUrl =
-    `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/s120030/devices/stb-01`;
+    `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/zz-qa-store-a/devices/stb-01`;
   const ctx = await browser.newContext();
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
   const receiver = await ctx.newPage();

@@ -535,6 +535,7 @@
         scheduleAuthReLoginRecovery({ clearCredentials: false });
         return;
       }
+      scheduleAuthReLoginRecovery({ clearCredentials: status === 401 });
     }
 
     let ensureAuthInFlight = false;
