@@ -85,7 +85,8 @@ test('save controller and board screenshots', async ({ browser }) => {
   });
 
   await clickControllerDevButton(controller, 'btn-offline');
-  await controller.waitForTimeout(2000);
+  await expect(controller.locator('#online-state')).toContainText('離線', { timeout: 8000 });
+  await controller.waitForTimeout(1500);
   await fillControllerDevField(controller, 'fld-no', '4999');
   await clickControllerDevButton(controller, 'btn-add-ticket');
   await expect(receiver.locator('.rcv-prep .rcv-num', { hasText: '4999' })).toHaveCount(0, {
@@ -182,7 +183,7 @@ test('save cloud mode screenshots', async ({ browser }) => {
       /* ignore */
     }
   });
-  await board.goto(`${base}/receiver-demo/?store=s120030&mode=cloud&device=stb-01`);
+  await board.goto(`${base}/receiver-demo/?store=zz-qa-store-a&mode=cloud&device=stb-01`);
   await board.waitForFunction(() => Boolean(window.receiverCloud), { timeout: 30000 });
   await board.setViewportSize({ width: 1366, height: 768 });
   await expect(board.locator('#rcv-stage')).toBeVisible();

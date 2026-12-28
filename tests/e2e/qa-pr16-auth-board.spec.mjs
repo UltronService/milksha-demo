@@ -1,5 +1,21 @@
 import { test, expect } from '@playwright/test';
-import { urlsForMode, PORT_SITE, PORT_CLOUD, ensureCloudRunning, restartCloud } from './harness.mjs';
+import {
+  urlsForMode,
+  PORT_SITE,
+  PORT_CLOUD,
+  ensureCloudRunning,
+  restartCloud,
+  E2E_CLOUD_STORE_ID,
+} from './harness.mjs';
+
+function firestoreUrls() {
+  const { base } = urlsForMode('firestore');
+  const gw = `127.0.0.1:${PORT_SITE}`;
+  const recv =
+    `${base}/receiver-demo/?mode=firestore&store=${E2E_CLOUD_STORE_ID}&device=stb-01` +
+    `&gateway=${gw}&emulatorPrefix=__emulator&key=fake-api-key-for-emulator&project=milksha-qms-dev`;
+  return { base, recv };
+}
 
 function cloudSettingsInitScript() {
   return () => {
@@ -49,7 +65,7 @@ test('malformed cfg hash is removed from url', async ({ browser }) => {
   const { base } = urlsForMode('cloud');
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  await page.goto(`${base}/receiver-demo/?mode=cloud&store=s120030#cfg=%%%bad%%%`);
+  await page.goto(`${base}/receiver-demo/?mode=cloud&store=zz-qa-store-a#cfg=%%%bad%%%`);
   await page.waitForTimeout(300);
   expect(page.url()).not.toMatch(/cfg=/);
   await ctx.close();
@@ -67,7 +83,7 @@ test('receiver devLogin body has no accessCode field', async ({ browser }) => {
     await route.continue();
   });
   await receiver.goto(
-    `${base}/receiver-demo/?mode=firestore&store=s120030&device=stb-01&code=evil-code`,
+    `${base}/receiver-demo/?mode=firestore&store=zz-qa-store-a&device=stb-01&code=evil-code`,
   );
   await receiver.waitForTimeout(1500);
   expect(devLoginBodies.length).toBeGreaterThan(0);
@@ -75,7 +91,7 @@ test('receiver devLogin body has no accessCode field', async ({ browser }) => {
   await ctx.close();
 });
 
-test('receiver auth 401 retries once then stops', async ({ browser }) => {
+test('receiver auth 401 retries devLogin without pinning auth-stopped', async ({ browser }) => {
   const { base } = urlsForMode('firestore');
   const ctx = await browser.newContext();
   await ctx.addInitScript(cloudSettingsInitScript());
@@ -89,10 +105,12 @@ test('receiver auth 401 retries once then stops', async ({ browser }) => {
       body: JSON.stringify({ code: 'invalid_token', message: 'expired' }),
     });
   });
-  await receiver.goto(`${base}/receiver-demo/?mode=firestore&store=s120030&device=stb-01`);
-  await receiver.waitForTimeout(2000);
-  expect(attempts).toBeGreaterThanOrEqual(1);
-  expect(attempts).toBeLessThanOrEqual(2);
+  await receiver.goto(
+    `${base}/receiver-demo/?mode=firestore&store=zz-qa-store-a&device=stb-01&testAuthRecheckMs=500`,
+  );
+  await receiver.waitForTimeout(3500);
+  expect(attempts).toBeGreaterThanOrEqual(2);
+  expect(attempts).toBeLessThanOrEqual(4);
   await expect(receiver.locator('#rcv-stage')).toHaveAttribute('data-auth-stopped', '1');
   await ctx.close();
 });
@@ -112,7 +130,7 @@ test('receiver auth 403 does not retry devLogin', async ({ browser }) => {
     });
   });
   await receiver.goto(
-    `${base}/receiver-demo/?mode=firestore&store=s120030&device=stb-01&testAuthRecheckMs=120000`,
+    `${base}/receiver-demo/?mode=firestore&store=zz-qa-store-a&device=stb-01&testAuthRecheckMs=120000`,
   );
   await receiver.waitForTimeout(2000);
   expect(attempts).toBeLessThanOrEqual(2);
@@ -135,7 +153,7 @@ async function seedPendingReload(issuedAtOrOpts, id) {
     id = issuedAtOrOpts.id || id;
   }
   const body = {
-    storeId: 's120030',
+    storeId: 'zz-qa-store-a',
     deviceId: 'stb-01',
     id: id || `cmd-${String(issuedAt)}`,
     type: 'reload',
@@ -276,9 +294,9 @@ test('receiver skips stale pending reload when localStorage cleared', async ({ b
   test.setTimeout(90000);
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv, base } = urlsForMode('firestore');
+  const { recv, base } = firestoreUrls();
   const deviceUrl =
-    `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/s120030/devices/stb-01`;
+    `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/zz-qa-store-a/devices/stb-01`;
   const ctx = await browser.newContext();
   await ctx.addInitScript(() => {
     try {
@@ -327,7 +345,7 @@ test('receiver runs post-boot reload command exactly once', async ({ browser }) 
   test.setTimeout(90000);
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   const ctx = await browser.newContext();
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
   const receiver = await ctx.newPage();
@@ -351,9 +369,9 @@ test('receiver reloads once when fake cloud never clears pendingCommand', async 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ clearOnAck: false }),
   });
-  const { recv, base } = urlsForMode('firestore');
+  const { recv, base } = firestoreUrls();
   const deviceUrl =
-    `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/s120030/devices/stb-01`;
+    `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/zz-qa-store-a/devices/stb-01`;
   const ctx = await browser.newContext();
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
   const receiver = await ctx.newPage();
@@ -377,7 +395,7 @@ test('receiver 403 after board data keeps numbers halts upload heartbeats and re
   test.setTimeout(120000);
   await restartCloud();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   let heartbeatCalls = 0;
   const ctx = await browser.newContext();
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
@@ -459,7 +477,7 @@ test('receiver stale reload skipped when STB clock is far in the future', async 
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
   await seedPendingReload(STALE_ISSUED_AT, 'skew-future-stale');
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   const ctx = await browser.newContext();
   await ctx.addInitScript(deviceClockSkewInitScript('2055-06-01T00:00:00.000Z'));
   await ctx.addInitScript(() => {
@@ -488,7 +506,7 @@ test('receiver post-boot reload runs once when STB clock is far in the past', as
   test.setTimeout(90000);
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   const ctx = await browser.newContext();
   await ctx.addInitScript(deviceClockSkewInitScript('1975-01-01T00:00:00.000Z'));
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
@@ -508,7 +526,7 @@ test('receiver honors issuedAtMs when present on pending reload', async ({ brows
   test.setTimeout(90000);
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   const ctx = await browser.newContext();
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
   const receiver = await ctx.newPage();

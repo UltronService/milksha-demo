@@ -370,6 +370,7 @@
     let authHalted = false;
     let auth401Retried = false;
     let slowRecheckTimer = null;
+    let lastReloginWaitMs = 0;
     let pendingRecheckDelayMs = authSlowRecheckMs(params);
     const slowRecheckMs = authSlowRecheckMs(params);
     const recheck403Ms = auth403RecheckMs(params);
@@ -389,6 +390,21 @@
       };
       root.__receiverEnsureIdTokenForTests = function () {
         return runEnsureIdToken(true);
+      };
+      root.__receiverEnsureIdTokenNoForceForTests = function () {
+        return runEnsureIdToken(false);
+      };
+      root.__receiverHandleAuthFailureForTests = function (err) {
+        handleAuthFailure(err);
+      };
+      root.__receiverIsAuthHaltedForTests = function () {
+        return authHalted;
+      };
+      root.__receiverLastReloginWaitMsForTests = function () {
+        return lastReloginWaitMs;
+      };
+      root.__receiverHasReloginTimerForTests = function () {
+        return Boolean(slowRecheckTimer);
       };
       root.__receiverAttemptDevLoginForTests = function () {
         if (!transport.session || !transport.session.devLogin) {
@@ -412,6 +428,8 @@
       };
     }
 
+    const AUTH_RELOGIN_CAP_MS = 2 * 60 * 1000;
+
     function scheduleSlowAuthRecheck(delayMs) {
       if (slowRecheckTimer) {
         root.clearTimeout(slowRecheckTimer);
@@ -430,6 +448,38 @@
         }
         if (transport.session && transport.session.clearUploadHalt) {
           transport.session.clearUploadHalt();
+        }
+        runEnsureIdToken(true);
+      }, waitMs);
+    }
+
+    function scheduleAuthReLoginRecovery(opts) {
+      const options = opts && typeof opts === 'object' ? opts : {};
+      if (slowRecheckTimer) {
+        return;
+      }
+      authHalted = true;
+      setAuthStopped();
+      let waitMs = 2000;
+      if (transport.session && transport.session.getReloginBackoffDelayMs) {
+        waitMs = transport.session.getReloginBackoffDelayMs();
+      }
+      const nowMs = Date.now();
+      if (transport.session && transport.session.getDevLoginBlockedUntilMs) {
+        const blockedUntil = transport.session.getDevLoginBlockedUntilMs();
+        if (blockedUntil > nowMs) {
+          waitMs = Math.max(waitMs, blockedUntil - nowMs);
+        }
+      }
+      waitMs = Math.min(AUTH_RELOGIN_CAP_MS, Math.max(1000, waitMs));
+      lastReloginWaitMs = waitMs;
+      if (options.clearCredentials && transport.session && transport.session.clearStored) {
+        transport.session.clearStored();
+      }
+      slowRecheckTimer = root.setTimeout(function () {
+        slowRecheckTimer = null;
+        if (transport.session && transport.session.clearAuthStoppedForRetry) {
+          transport.session.clearAuthStoppedForRetry();
         }
         runEnsureIdToken(true);
       }, waitMs);
@@ -466,24 +516,26 @@
         return;
       }
       if (sessionStopped) {
-        authHalted = true;
-        setAuthStopped();
-        pendingRecheckDelayMs = slowRecheckMs;
-        scheduleSlowAuthRecheck(slowRecheckMs);
+        scheduleAuthReLoginRecovery({ clearCredentials: true });
         return;
       }
       if (status === 401) {
         if (!auth401Retried && transport.session && transport.session.clearStored) {
           auth401Retried = true;
           transport.session.clearStored();
-          root.setTimeout(runEnsureIdToken, 0);
+          root.setTimeout(function () {
+            runEnsureIdToken(true);
+          }, 0);
           return;
         }
-        authHalted = true;
-        setAuthStopped();
-        pendingRecheckDelayMs = slowRecheckMs;
-        scheduleSlowAuthRecheck(slowRecheckMs);
+        scheduleAuthReLoginRecovery({ clearCredentials: true });
+        return;
       }
+      if (status === 429 || (status >= 500 && status < 600)) {
+        scheduleAuthReLoginRecovery({ clearCredentials: false });
+        return;
+      }
+      scheduleAuthReLoginRecovery({ clearCredentials: status === 401 });
     }
 
     let ensureAuthInFlight = false;

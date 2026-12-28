@@ -340,6 +340,16 @@
       return Math.min(cap, base * Math.pow(2, Math.min(attempt - 1, 8)));
     }
 
+    function reloginBackoffMs(attemptOverride) {
+      const attempt =
+        Number.isFinite(attemptOverride) && attemptOverride > 0
+          ? Math.floor(attemptOverride)
+          : Math.max(1, devLoginAttempts);
+      const base = 2000;
+      const cap = 2 * 60 * 1000;
+      return Math.min(cap, base * Math.pow(2, Math.min(attempt - 1, 6)));
+    }
+
     function markUploadHaltedFrom403(err) {
       const status = err && err.status ? Number(err.status) : 0;
       if (status !== 403) {
@@ -367,50 +377,62 @@
       if (status === 401) {
         return;
       }
-      devLoginBlockedUntilMs = Date.now() + devLoginBackoffMs();
+      const delayMs = status === 403 ? devLoginBackoffMs() : reloginBackoffMs();
+      devLoginBlockedUntilMs = Date.now() + delayMs;
     }
 
     async function devLoginOnce() {
       return withDevLoginPeerLock(config, creds, async function () {
         throwIfAuthStopped();
-        const loginUrl = functionsUrl('devLogin');
-        assertSecureTargetUrl(loginUrl);
-        const body = {
-          storeId: creds.storeId,
-          role: creds.role,
-          deviceId: creds.deviceId || 'controller-web',
-        };
-        const res = await fetch(loginUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        const text = await res.text();
-        let json = null;
         try {
-          json = text ? JSON.parse(text) : null;
-        } catch (e) {
-          json = null;
-        }
-        if (!res.ok) {
-          devLoginAttempts += 1;
-          noteDevLoginFailure(res.status);
-          if (res.status === 401 && devLoginAttempts >= 2) {
-            authStopped = true;
+          const loginUrl = functionsUrl('devLogin');
+          assertSecureTargetUrl(loginUrl);
+          const body = {
+            storeId: creds.storeId,
+            role: creds.role,
+            deviceId: creds.deviceId || 'controller-web',
+          };
+          const res = await fetch(loginUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          const text = await res.text();
+          let json = null;
+          try {
+            json = text ? JSON.parse(text) : null;
+          } catch (e) {
+            json = null;
           }
-          throw authHttpError(res, json, 'devLogin failed ' + res.status);
-        }
-        devLoginAttempts = 0;
-        authStopped = false;
-        accessDenied403 = false;
-        captureBootServerTimeFromResponse(res);
-        if (!json || !json.customToken) {
-          const err = new Error('devLogin missing customToken');
-          err.status = res.status || 500;
-          err.response = json || { code: 'invalid_response', message: 'devLogin missing customToken' };
+          if (!res.ok) {
+            devLoginAttempts += 1;
+            noteDevLoginFailure(res.status);
+            if (res.status === 401 && devLoginAttempts >= 2) {
+              authStopped = true;
+            }
+            throw authHttpError(res, json, 'devLogin failed ' + res.status);
+          }
+          devLoginAttempts = 0;
+          authStopped = false;
+          accessDenied403 = false;
+          captureBootServerTimeFromResponse(res);
+          if (!json || !json.customToken) {
+            const err = new Error('devLogin missing customToken');
+            err.status = res.status || 500;
+            err.response = json || { code: 'invalid_response', message: 'devLogin missing customToken' };
+            throw err;
+          }
+          return json.customToken;
+        } catch (e) {
+          if (e && Number(e.status) > 0) {
+            throw e;
+          }
+          devLoginAttempts += 1;
+          noteDevLoginFailure(0);
+          const err = e instanceof Error ? e : new Error(String(e));
+          err.status = 0;
           throw err;
         }
-        return json.customToken;
       });
     }
 
@@ -501,7 +523,8 @@
       }
       if (!res.ok) {
         if (res.status === 401) {
-          authStopped = true;
+          clearStored();
+          authStopped = false;
         }
         throw authHttpError(res, json, 'token refresh failed ' + res.status);
       }
@@ -538,7 +561,10 @@
           return await refreshIdToken();
         } catch (e) {
           if (e && Number(e.status) === 401) {
-            throw e;
+            clearStored();
+            authStopped = false;
+          } else {
+            /* fall through to devLogin on transient refresh errors */
           }
         }
       }
@@ -585,6 +611,15 @@
         devLoginAttempts = 0;
         devLoginBlockedUntilMs = 0;
       },
+      clearAuthStoppedForRetry: function () {
+        authStopped = false;
+      },
+      getDevLoginAttemptsForTests: function () {
+        return devLoginAttempts;
+      },
+      getDevLoginBlockedUntilMs: function () {
+        return devLoginBlockedUntilMs;
+      },
       isAuthStopped: function () {
         return authStopped;
       },
@@ -602,6 +637,9 @@
         accessDenied403 = false;
       },
       markUploadHaltedFrom403: markUploadHaltedFrom403,
+      getReloginBackoffDelayMs: function (attemptOverride) {
+        return reloginBackoffMs(attemptOverride);
+      },
     };
   }
 
