@@ -1,5 +1,21 @@
 import { test, expect } from '@playwright/test';
-import { urlsForMode, PORT_SITE, PORT_CLOUD, ensureCloudRunning, restartCloud } from './harness.mjs';
+import {
+  urlsForMode,
+  PORT_SITE,
+  PORT_CLOUD,
+  ensureCloudRunning,
+  restartCloud,
+  E2E_CLOUD_STORE_ID,
+} from './harness.mjs';
+
+function firestoreUrls() {
+  const { base } = urlsForMode('firestore');
+  const gw = `127.0.0.1:${PORT_SITE}`;
+  const recv =
+    `${base}/receiver-demo/?mode=firestore&store=${E2E_CLOUD_STORE_ID}&device=stb-01` +
+    `&gateway=${gw}&emulatorPrefix=__emulator&key=fake-api-key-for-emulator&project=milksha-qms-dev`;
+  return { base, recv };
+}
 
 function cloudSettingsInitScript() {
   return () => {
@@ -278,7 +294,7 @@ test('receiver skips stale pending reload when localStorage cleared', async ({ b
   test.setTimeout(90000);
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv, base } = urlsForMode('firestore');
+  const { recv, base } = firestoreUrls();
   const deviceUrl =
     `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/zz-qa-store-a/devices/stb-01`;
   const ctx = await browser.newContext();
@@ -329,7 +345,7 @@ test('receiver runs post-boot reload command exactly once', async ({ browser }) 
   test.setTimeout(90000);
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   const ctx = await browser.newContext();
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
   const receiver = await ctx.newPage();
@@ -353,7 +369,7 @@ test('receiver reloads once when fake cloud never clears pendingCommand', async 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ clearOnAck: false }),
   });
-  const { recv, base } = urlsForMode('firestore');
+  const { recv, base } = firestoreUrls();
   const deviceUrl =
     `${base}/__emulator/v1/projects/milksha-qms-dev/databases/(default)/documents/stores/zz-qa-store-a/devices/stb-01`;
   const ctx = await browser.newContext();
@@ -379,7 +395,7 @@ test('receiver 403 after board data keeps numbers halts upload heartbeats and re
   test.setTimeout(120000);
   await restartCloud();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   let heartbeatCalls = 0;
   const ctx = await browser.newContext();
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
@@ -461,7 +477,7 @@ test('receiver stale reload skipped when STB clock is far in the future', async 
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
   await seedPendingReload(STALE_ISSUED_AT, 'skew-future-stale');
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   const ctx = await browser.newContext();
   await ctx.addInitScript(deviceClockSkewInitScript('2055-06-01T00:00:00.000Z'));
   await ctx.addInitScript(() => {
@@ -490,7 +506,7 @@ test('receiver post-boot reload runs once when STB clock is far in the past', as
   test.setTimeout(90000);
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   const ctx = await browser.newContext();
   await ctx.addInitScript(deviceClockSkewInitScript('1975-01-01T00:00:00.000Z'));
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
@@ -510,7 +526,7 @@ test('receiver honors issuedAtMs when present on pending reload', async ({ brows
   test.setTimeout(90000);
   await ensureCloudRunning();
   await fetch(`http://127.0.0.1:${PORT_CLOUD}/test/reset`, { method: 'POST' });
-  const { recv } = urlsForMode('firestore');
+  const { recv } = firestoreUrls();
   const ctx = await browser.newContext();
   await ctx.addInitScript(firestoreCloudSettingsInitScript());
   const receiver = await ctx.newPage();
